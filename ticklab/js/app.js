@@ -1,11 +1,11 @@
 // Boot: sockets, market, engine, UI, and the account/connection flow.
-import { DerivSocket, PatAuth, PUBLIC_WS_URL, listAccounts, getOtpUrl } from './api.js?v=04b2b3264a';
-import { Market, Pricer, MarketHub, MARKETS } from './market.js?v=04b2b3264a';
-import { rankStrength } from './strength.js?v=04b2b3264a';
-import { Engine } from './engine.js?v=04b2b3264a';
-import { initUI } from './ui.js?v=04b2b3264a';
-import { initTrade } from './trade.js?v=04b2b3264a';
-import { initBots } from './bots.js?v=04b2b3264a';
+import { DerivSocket, PatAuth, PUBLIC_WS_URL, listAccounts, getOtpUrl } from './api.js?v=cc63282467';
+import { Market, Pricer, MarketHub, MARKETS } from './market.js?v=cc63282467';
+import { rankStrength } from './strength.js?v=cc63282467';
+import { Engine } from './engine.js?v=cc63282467';
+import { initUI } from './ui.js?v=cc63282467';
+import { initTrade } from './trade.js?v=cc63282467';
+import { initBots } from './bots.js?v=cc63282467';
 
 const AUTH_KEY = 'ticklab.auth'; // sessionStorage only: gone when the tab closes
 const MARKET_KEY = 'ticklab.market';
@@ -59,7 +59,7 @@ const engineOpts = (botId) => ({
   getBalance: () => app.balance,
   isRealAllowed: () => app.allowReal,
   onChange: () => { app.renderResults?.(); app.renderBots?.(); },
-  onJournal: () => { app.renderJournal?.(); app.renderBotLog?.(); },
+  onJournal: () => app.renderJournal?.(),
   onContract: (poc) => app.onContract?.(poc),
   onTrade: (kind, tx) => { app.onTrade?.(kind, tx); if (kind === 'settled') saveTxs(); },
   marketFor: (sym) => (sym === app.market.symbol ? app.market : app.hub.get(sym)),

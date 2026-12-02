@@ -1,11 +1,11 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=04b2b3264a';
-import { marketName } from './market.js?v=04b2b3264a';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=04b2b3264a';
-import { triggerMatches, hybridCheck } from './strategies.js?v=04b2b3264a';
-import { MARKETS } from './market.js?v=04b2b3264a';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=04b2b3264a';
-import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma, tickSecs } from './accu.js?v=04b2b3264a';
+import * as S from './strategies.js?v=cc63282467';
+import { marketName } from './market.js?v=cc63282467';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=cc63282467';
+import { triggerMatches, hybridCheck } from './strategies.js?v=cc63282467';
+import { MARKETS } from './market.js?v=cc63282467';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=cc63282467';
+import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=cc63282467';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -110,7 +110,7 @@ const SCHEMA = {
   touch: [
     { id: 'autoPick', label: 'Auto: pick the best market before every trade', type: 'switch', value: true },
     { id: 'mult', label: 'Distance', type: 'select', value: '1.6', options: TOUCH_MULTIPLES.map((m) => [String(m), `${m}× tick spread`]) },
-    { id: 'ticks', label: 'Within', type: 'select', value: '5', options: [...digits(5, 10).map(([v]) => [v, `${v} ticks`]), ['2m', '2 minutes (can close early)'], ['3m', '3 minutes (can close early)'], ['5m', '5 minutes (can close early)']] },
+    { id: 'ticks', label: 'Within', type: 'select', value: '5', options: digits(5, 10).map(([v]) => [v, `${v} ticks`]) },
     { id: 'target', label: 'Profit per win', type: 'number', value: 1, min: 0.1, step: 0.5 },
     ...RISK(true).map((f) => (f.id === 'pause' ? { ...f, value: 8 } : f)), // 8 seconds between pairs
   ],
@@ -132,6 +132,7 @@ export function initBots(app) {
     }
     if ((saved._v || 1) < 3 && id === 'auto' && saved.ctype === 'rf') saved.ctype = 'smart'; // v3: Smart scan is the new default
     if ((saved._v || 1) < 4 && id === 'touch' && +saved.pause === 1) saved.pause = 8; // v4: Touch Hunter waits 8s between pairs
+    if (id === 'touch' && !/^\d+$/.test(String(saved.ticks ?? '5'))) saved.ticks = '5'; // a minute length saved while those existed
     st.cfg[id] = { ...defaults, ...saved, _v: 4 };
   }
   const saveCfg = (id) => { try { localStorage.setItem(CFG_KEY(id), JSON.stringify(st.cfg[id])); } catch { /* storage off */ } };
@@ -195,18 +196,6 @@ export function initBots(app) {
   }
   const pct = (x, d = 2) => `${(x * 100).toFixed(d)}%`;
 
-  // Touch Hunter's length: 5–10 ticks, or minutes (Deriv usually buys minute contracts back early, so the pair can close
-  // at its target). Lines sit `mult` tick spreads away for 5 ticks; longer contracts get wider lines so the chance of a
-  // touch stays about the same. A line checked once per tick behaves like a continuous one ≈0.583 spreads farther out
-  // (Broadie–Glasserman), so the distance is (mult + 0.583)·√(ticks / 5) − 0.583 spreads.
-  const BG = 0.5826;
-  function touchLen(c, symbol) {
-    const m = /^(\d+)m$/.exec(c.ticks);
-    const duration = m ? +m[1] : +c.ticks || 5, unit = m ? 'm' : 't';
-    const ticks = m ? (duration * 60) / tickSecs(symbol) : duration;
-    const spreads = (+c.mult + BG) * Math.sqrt(Math.max(5, ticks) / 5) - BG;
-    return { duration, unit, scale: spreads / +c.mult, label: m ? `${duration} minute${duration > 1 ? 's' : ''}` : `${duration} ticks` };
-  }
   // ---------- Touch Hunter auto: which market pays the most for the same pair ----------
   // Lines sit the same number of tick spreads away on every market, so the true chance of a touch is about
   // the same everywhere; the market whose two touches pay the most is where Deriv's cut is smallest.
@@ -215,21 +204,22 @@ export function initBots(app) {
   let touchBusy = null;
   function touchScan(c) {
     const key = `${c.mult}:${c.ticks}`;
-    if (st.touchScan && st.touchScan.key === key && Date.now() - st.touchScan.at < 120_000) return Promise.resolve(st.touchScan.rows);
-    if (touchBusy) return touchBusy;
+    const have = st.touchScan && st.touchScan.key === key ? st.touchScan : null;
+    if (have && Date.now() - have.at < 120_000) return Promise.resolve(have.rows);
+    // An older ranking is used straight away while a fresh one is fetched in the background, so a pair never waits for the scan.
+    if (have) { if (!touchBusy) touchScanNow(c, key); return Promise.resolve(have.rows); }
+    return touchBusy || touchScanNow(c, key);
+  }
+  function touchScanNow(c, key) {
     touchBusy = (async () => {
       const rows = [];
       for (const sym of VOL) {
         const m = sym === market.symbol ? market : app.hub.markets.get(sym);
         if (!m || m.quotes.length < 101) continue;
-        const len = touchLen(c, sym);
-        const offset = m.sigma(100) * +c.mult * len.scale;
+        const offset = m.sigma(100) * +c.mult;
         if (!(offset > 0)) continue;
-        const base = { symbol: sym, contract_type: 'ONETOUCH', duration: len.duration, unit: len.unit, stake: 10, currency: app.account?.currency || 'USD' };
-        const a = await pricer.price({ ...base, barrier: S.offsetBarrier(offset, m.pip, 1) });
-        await new Promise((r) => setTimeout(r, window.__mock ? 0 : 250));
-        const b = await pricer.price({ ...base, barrier: S.offsetBarrier(offset, m.pip, -1) });
-        await new Promise((r) => setTimeout(r, window.__mock ? 0 : 250));
+        const base = { symbol: sym, contract_type: 'ONETOUCH', duration: +c.ticks, stake: 10, currency: app.account?.currency || 'USD' };
+        const [a, b] = await Promise.all([1, -1].map((sign) => pricer.price({ ...base, barrier: S.offsetBarrier(offset, m.pip, sign) }))); // the pricer keeps these under Deriv's limit
         if (a.error || b.error || !(a.R > 1) || !(b.R > 1)) continue;
         rows.push({ symbol: sym, offset, r1: a.R, r2: b.R, keep: 1 - 1 / a.R - 1 / b.R }); // keep > 0: the pair can net a profit when one touches
       }
@@ -294,8 +284,7 @@ export function initBots(app) {
     if (id === 'bulk') return { kind: 'digit', contract_type: c.contract, barrier: noBarrier(c) ? null : digit(c.contract, +c.digit), duration: 1, stake: +c.stake, count: Math.min(20, Math.max(1, Math.round(+c.count))) };
     if (id === 'hybrid') return { kind: 'hybrid', a: +c.a, b: +c.b, target: +c.target };
     if (id === 'touch') {
-      const len = touchLen(c, market.symbol);
-      const bot = { kind: 'touch2', offset: market.sigma(100) * +c.mult * len.scale, duration: len.duration, unit: len.unit, target: +c.target, closeAt: true }; // always close the pair once it's up by the target
+      const bot = { kind: 'touch2', offset: market.sigma(100) * +c.mult, duration: +c.ticks, target: +c.target, closeAt: true }; // always close the pair once it's up by the target
       if (!c.autoPick) return bot;
       return {
         ...bot,
@@ -304,12 +293,12 @@ export function initBots(app) {
           const best = (await touchScan(c))[0];
           const eng = app.engines.touch;
           if (!eng.running) return null;
-          if (!best) { eng.log('No market could be priced; trading the chart’s market.', 'warn'); return { ...bot, offset: market.sigma(100) * +c.mult * touchLen(c, market.symbol).scale }; }
+          if (!best) { eng.log('No market could be priced; trading the chart’s market.', 'warn'); return { ...bot, offset: market.sigma(100) * +c.mult }; }
           if (best.symbol !== market.symbol) {
             eng.log(`${marketName(best.symbol)} pays the most for touches right now (${best.r1.toFixed(2)} / ${best.r2.toFixed(2)}). Switching to it.`);
             await app.changeMarket(best.symbol, { stopBots: false });
           }
-          return { ...bot, offset: best.offset, symbol: best.symbol, unit: touchLen(c, best.symbol).unit };
+          return { ...bot, offset: market.sigma(100) * +c.mult || best.offset, symbol: best.symbol }; // lines from this market's spread right now
         },
       };
     }
@@ -605,7 +594,7 @@ export function initBots(app) {
           <polyline points="${q.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}" class="px"/>
           <circle cx="${x(q.length - 1)}" cy="${y(last)}" r="4" class="dot"/>
         </svg>
-        <p class="stage-note">${open.length ? `<b>${open.length} touch contract${open.length > 1 ? 's' : ''} open.</b> Either line being touched wins.` : `Targets sit <b>±${bot.offset.toFixed(pip)}</b> from the price (${st.cfg.touch.mult}× the recent tick spread${touchLen(st.cfg.touch, market.symbol).unit === 'm' ? ', widened for the longer time' : ''}) for ${touchLen(st.cfg.touch, market.symbol).label}. Either touch nets your target.`}</p>${touchRankHtml()}`;
+        <p class="stage-note">${open.length ? `<b>${open.length} touch contract${open.length > 1 ? 's' : ''} open.</b> Either line being touched wins.` : `Targets sit <b>±${bot.offset.toFixed(pip)}</b> from the price (${st.cfg.touch.mult}× the recent tick spread) for ${st.cfg.touch.ticks} ticks. Either touch nets your target.`}</p>${touchRankHtml()}`;
     }
   }
   app.renderStage = renderStage;
@@ -843,18 +832,7 @@ export function initBots(app) {
   });
 
   // ---------- render all ----------
-  // ---------- bot log: what this page's bot did and why (newest first) ----------
-  function renderBotLog() {
-    const box = $('botLog'), e = app.engines[st.page];
-    if (!box || !e) return;
-    const rows = e.journal.slice(0, 12);
-    box.innerHTML = rows.length
-      ? rows.map((j) => `<li><time>${j.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time><span class="${j.level}">${esc(j.text)}</span></li>`).join('')
-      : '<li><span class="muted">Nothing yet. What this bot does and why shows here.</span></li>';
-  }
-  app.renderBotLog = renderBotLog;
-
-  function renderAll() { renderBar(); renderHead(); renderBotBar(); renderBoard(); if (SCHEMA[st.page]) renderCard(); renderStage(); renderFit(); renderBotLog(); app.renderTradesList?.(); }
+  function renderAll() { renderBar(); renderHead(); renderBotBar(); renderBoard(); if (SCHEMA[st.page]) renderCard(); renderStage(); renderFit(); app.renderTradesList?.(); }
   app.renderBots = () => { app.renderSession?.(); renderBar(); renderHead(); renderBotBar(); renderBoard(); renderStage(); app.renderTradesList?.(); };
   const prevAccount = app.renderAccount;
   app.renderAccount = () => { prevAccount?.(); renderBotBar(); };

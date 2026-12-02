@@ -1,7 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=04b2b3264a';
-import { takeProfitFor } from './accu.js?v=04b2b3264a';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=04b2b3264a';
+import * as S from './strategies.js?v=cc63282467';
+import { takeProfitFor } from './accu.js?v=cc63282467';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=cc63282467';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -80,7 +80,7 @@ export async function assess({ bot, risk, pricer, market, currency }) {
     const pip = market.pip;
     const up = S.offsetBarrier(bot.offset, pip, 1);
     const dn = S.offsetBarrier(bot.offset, pip, -1);
-    const base = { symbol, duration: bot.duration || 5, unit: bot.unit || 't', stake: REF_STAKE, currency };
+    const base = { symbol, duration: bot.duration || 5, stake: REF_STAKE, currency };
     const [tu, td, nu, nd] = await Promise.all([
       pricer.price({ ...base, contract_type: 'ONETOUCH', barrier: up }),
       pricer.price({ ...base, contract_type: 'ONETOUCH', barrier: dn }),
@@ -310,8 +310,8 @@ export class Engine {
       const up = S.offsetBarrier(bot.offset, this.market.pip, 1);
       const dn = S.offsetBarrier(bot.offset, this.market.pip, -1);
       legs = [
-        { contract_type: 'ONETOUCH', barrier: up, duration: bot.duration || 5, unit: bot.unit || 't' },
-        { contract_type: 'ONETOUCH', barrier: dn, duration: bot.duration || 5, unit: bot.unit || 't' },
+        { contract_type: 'ONETOUCH', barrier: up, duration: bot.duration || 5 },
+        { contract_type: 'ONETOUCH', barrier: dn, duration: bot.duration || 5 },
       ];
     } else {
       const h = S.hybridCheck(bot.a, bot.b);
