@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=adfa1738eb';
-import { MARKETS, marketName } from './market.js?v=adfa1738eb';
-import { Chart } from './chart.js?v=adfa1738eb';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=adfa1738eb';
-import { assess } from './engine.js?v=adfa1738eb';
-import { pickBest } from './strength.js?v=adfa1738eb';
+import * as S from './strategies.js?v=c9eae13caa';
+import { MARKETS, marketName } from './market.js?v=c9eae13caa';
+import { Chart } from './chart.js?v=c9eae13caa';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=c9eae13caa';
+import { assess } from './engine.js?v=c9eae13caa';
+import { pickBest } from './strength.js?v=c9eae13caa';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -17,6 +17,48 @@ export function initTrade(app) {
   const engine = app.engines.manual; // Higher / Lower taps
   const trendEng = app.engines.trend; // Trend Breaker auto-trade
   const st = { interval: 15, dur: { d: 2, u: 'm' }, showLines: true, lines: [], lineCandles: [], linesAt: null, quotes: null, open: new Map(), autoBusy: false, selling: new Set(), strAll: false };
+  // ---------- trade type: until TP/SL (Multiplier) or fixed time (Rise/Fall) ----------
+  try { st.kind = localStorage.getItem('ticklab.kind') || 'mult'; st.multIdx = Number(localStorage.getItem('ticklab.multIdx') || 0); } catch { st.kind = 'mult'; st.multIdx = 0; }
+  st.mults = {}; // symbol → multipliers Deriv offers there
+  // Trend Breaker stays on fixed-time trades: its signal is a candle close, not a price target.
+  const kindNow = () => (document.body.dataset.page === 'trend' ? 'rf' : st.kind);
+  async function ensureMults(sym) { if (!st.mults[sym]?.length) st.mults[sym] = await pricer.multipliers(sym); return st.mults[sym]; }
+  const multFor = (sym) => { const list = st.mults[sym] || []; return list[Math.min(st.multIdx, list.length - 1)] || 0; };
+  async function fillMults() {
+    const sym = market.symbol; if (!sym) return;
+    const list = await ensureMults(sym);
+    if (sym !== market.symbol) return;
+    $('tMult').innerHTML = list.length
+      ? list.map((m, i) => `<option value="${i}">×${m}${i === 0 ? ' · cheapest, slowest' : i === list.length - 1 ? ' · fastest, dearest' : ''}</option>`).join('')
+      : '<option value="0">Not offered on this market</option>';
+    $('tMult').value = String(Math.min(st.multIdx, Math.max(0, list.length - 1)));
+    priceSoon();
+  }
+  $('tMult').addEventListener('change', () => {
+    st.multIdx = Number($('tMult').value) || 0;
+    try { localStorage.setItem('ticklab.multIdx', String(st.multIdx)); } catch { /* storage off */ }
+    priceSoon();
+  });
+  $('tKind').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-kind]'); if (!b) return;
+    st.kind = b.dataset.kind;
+    try { localStorage.setItem('ticklab.kind', st.kind); } catch { /* storage off */ }
+    st.quotes = null; renderKind(); renderOdds(); renderChartBar(); priceSoon(); renderSession();
+  });
+  ['tMTp', 'tMSl'].forEach((id) => $(id).addEventListener('input', () => { priceSoon(); renderSession(); }));
+  function renderKind() {
+    const k = kindNow();
+    $('tKind').querySelectorAll('[data-kind]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.kind === st.kind));
+    $('tMultBox').hidden = k !== 'mult';
+    $('tDur').hidden = k === 'mult';
+    $('tMore').hidden = k === 'mult';
+  }
+  const fmtLen = (secs) => (secs < 90 ? `${Math.round(secs)} seconds` : secs < 5400 ? `${Math.round(secs / 60)} minutes` : `${(secs / 3600).toFixed(1)} hours`);
+  const isMult = (p) => p.contract_type === 'MULTUP' || p.contract_type === 'MULTDOWN';
+  const ago = (p) => { const s = Math.max(0, Math.round((p.current_spot_time || Date.now() / 1000) - p.date_start)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`; };
+  const multLimits = (p) => ({ tp: Number(p.limit_order?.take_profit?.order_amount || 0), sl: Math.abs(Number(p.limit_order?.stop_loss?.order_amount || 0)) });
+  const WHY = { tp: 'take profit hit', sl: 'stop loss hit', stopout: 'stopped out', you: 'closed by you' };
+
   const chart = new Chart($('chart'), {
     onClose: (id) => closeTrade(id),
     onDrawingsChange: (list) => { saveDrawings(list); renderDrawList(); $('drawHint').hidden = true; },
@@ -50,7 +92,7 @@ export function initTrade(app) {
   market.on((type) => {
     if (type === 'reset') { st.linesAt = null; st.lines = []; chart.setDrawings(loadDrawings()); renderDrawList(); }
     if (type === 'tick' || type === 'history' || type === 'reset' || type === 'error') refreshChart();
-    if (type === 'history') { renderOffHint(); priceSoon(); }
+    if (type === 'history') { renderOffHint(); fillMults(); priceSoon(); }
   });
 
   function setInterval_(sec) {
@@ -132,7 +174,8 @@ export function initTrade(app) {
     $('tOffHint').textContent = parts.join(' ');
   }
 
-  function tradeBot(dir, symbol = market.symbol) {
+  function tradeBot(dir, symbol = market.symbol, kind = kindNow()) {
+    if (kind === 'mult') return { kind: 'mult', dir, symbol, stake: num('tStake', 1), multiplier: multFor(symbol), tp: Math.max(0, num('tMTp')), sl: Math.max(0, num('tMSl')) };
     const base = { symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')) };
     if ($('tDouble').checked) return { kind: 'hl2', ...base, target: num('tTarget', 1) };
     return { kind: 'hl', dir, ...base, stake: num('tStake', 1), count: Math.min(10, Math.max(1, Math.round(num('tCount', 1)))) };
@@ -167,7 +210,7 @@ export function initTrade(app) {
   async function bigTradeOk(bot) {
     const bal = Number(app.balance);
     if (app.account?.account_type !== 'real' || !(bal > 0)) return true;
-    const cost = bot.kind === 'hl' ? bot.stake * (bot.count || 1) : 2 * bot.target;
+    const cost = bot.kind === 'hl' || bot.kind === 'mult' ? bot.stake * (bot.count || 1) : 2 * bot.target;
     return cost <= bal * 0.2 || ask('Place a big trade?', `This trade stakes about ${cost.toFixed(2)} of your ${bal.toFixed(2)} real balance.`, 'Place trade');
   }
 
@@ -178,6 +221,14 @@ export function initTrade(app) {
     if (!market.symbol || market.quotes.length < 10) return;
     const my = ++priceSeq;
     const cur = app.account?.currency || 'USD';
+    if (kindNow() === 'mult') {
+      await ensureMults(market.symbol);
+      const a = await assess({ bot: tradeBot('higher'), risk: autoRisk(), pricer, market, currency: cur });
+      if (my !== priceSeq) return;
+      st.quotes = { mult: a };
+      renderOdds(); renderChartBar(); renderAuto(); renderSession();
+      return;
+    }
     const both = $('tDouble').checked;
     let res;
     if (both) {
@@ -197,6 +248,13 @@ export function initTrade(app) {
     const q = st.quotes, box = $('tOdds');
     box.className = 'odds-line';
     if (!q) { box.textContent = ''; return; }
+    if (q.mult) {
+      const a = q.mult;
+      if (!a.ok) { box.className = 'odds-line refuse'; box.textContent = a.reason; return; }
+      const len = a.ticks ? fmtLen(a.ticks * (/^1HZ/.test(market.symbol) ? 1 : 2)) : '';
+      box.innerHTML = `Closes at <b>+${a.netWin.toFixed(2)}</b> (take profit) or <b>−${a.netLoss.toFixed(2)}</b> (stop loss), or when you tap ×. Price moves at random, so the take profit comes first about <b>${(a.winP * 100).toFixed(0)}%</b> of the time. Deriv’s commission is <span class="cost">${a.commission.toFixed(2)} a trade, ≈${a.cost100.toFixed(2)} per $100 at risk</span> (fixed-time Rise/Fall ≈2.35).${len ? ` Usually lasts about <b>${len}</b>.` : ''} A bigger stop loss or a lower multiplier costs less per dollar but takes longer.`;
+      return;
+    }
     if (q.both) {
       const a = q.both;
       if (!a.ok) { box.className = 'odds-line refuse'; box.textContent = a.reason; return; }
@@ -213,13 +271,17 @@ export function initTrade(app) {
   function renderChartBar() {
     renderAuto();
     const note = $('chartNote'), hi = $('btnHigher'), lo = $('btnLower');
-    const acc = app.account, both = $('tDouble').checked, q = st.quotes;
+    renderKind();
+    const mult = kindNow() === 'mult';
+    const acc = app.account, both = !mult && $('tDouble').checked, q = st.quotes;
     note.className = 'action-note';
     lo.hidden = both;
     hi.style.gridColumn = both ? '1 / -1' : '';
-    hi.querySelector('span').textContent = both ? 'Buy both sides' : 'Higher';
-    $('payHigher').textContent = both ? (q?.both?.ok ? `${q.both.batchCost.toFixed(2)} staked · win +${q.both.netWin.toFixed(2)}` : '—') : (q?.hi?.ok ? `Pays ${(q.hi.payout ?? 0).toFixed(2)}` : '—');
-    $('payLower').textContent = q?.lo?.ok ? `Pays ${(q.lo.payout ?? 0).toFixed(2)}` : '—';
+    hi.querySelector('span').textContent = mult ? 'Buy ▲ Up' : both ? 'Buy both sides' : 'Higher';
+    lo.querySelector('span').textContent = mult ? 'Sell ▼ Down' : 'Lower';
+    const lim = q?.mult?.ok ? `TP +${q.mult.netWin.toFixed(2)} · SL −${q.mult.netLoss.toFixed(2)}` : '—';
+    $('payHigher').textContent = mult ? lim : both ? (q?.both?.ok ? `${q.both.batchCost.toFixed(2)} staked · win +${q.both.netWin.toFixed(2)}` : '—') : (q?.hi?.ok ? `Pays ${(q.hi.payout ?? 0).toFixed(2)}` : '—');
+    $('payLower').textContent = mult ? lim : q?.lo?.ok ? `Pays ${(q.lo.payout ?? 0).toFixed(2)}` : '—';
     let can = !!acc && app.tradingStatus === 'open';
     if (!acc) note.textContent = 'Live prices. Connect your Deriv account to trade.';
     else if (acc.account_type === 'real' && !app.allowReal) {
@@ -230,10 +292,10 @@ export function initTrade(app) {
     else if (engine.running) note.textContent = `Session running: ${signed(engine.runPL || 0)} after ${engine.runTrades || 0} trade${engine.runTrades === 1 ? '' : 's'}.`;
     else if (st.autoOn) note.textContent = trendEng.busy ? 'Trend Breaker: trade open, waiting for the result.' : `Trend Breaker on: watching ${watchCount()}.`;
     else if (trendEng.stopReason && document.body.dataset.page === 'trend') { note.className = 'action-note warn'; note.textContent = trendEng.stopReason; }
-    else note.textContent = `${acc.account_type === 'demo' ? 'Demo' : 'Real'} · ${marketName(market.symbol)} · ${durLabel()}`;
+    else note.textContent = `${acc.account_type === 'demo' ? 'Demo' : 'Real'} · ${marketName(market.symbol)} · ${mult ? `×${multFor(market.symbol)} until TP or SL` : durLabel()}`;
     renderPick();
-    hi.disabled = !can || !(both ? q?.both?.ok : q?.hi?.ok);
-    lo.disabled = !can || !q?.lo?.ok;
+    hi.disabled = !can || !(mult ? q?.mult?.ok : both ? q?.both?.ok : q?.hi?.ok);
+    lo.disabled = !can || !(mult ? q?.mult?.ok : q?.lo?.ok);
   }
   app.renderChartBar = renderChartBar;
   const durLabel = () => (st.dur.u === 't' ? `${st.dur.d} ticks` : `${st.dur.d}${st.dur.u}`);
@@ -316,8 +378,9 @@ export function initTrade(app) {
     st.pickBusy = true; renderPick();
     try {
       if (p.symbol !== market.symbol) await app.changeMarket(p.symbol, { stopBots: false });
+      await ensureMults(p.symbol);
       const base = tradeBot(p.dir, p.symbol);
-      const bot = base.kind === 'hl' ? base : { kind: 'hl', dir: p.dir, symbol: p.symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')), stake: num('tStake', 1), count: 1 };
+      const bot = base.kind === 'hl' || base.kind === 'mult' ? base : { kind: 'hl', dir: p.dir, symbol: p.symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')), stake: num('tStake', 1), count: 1 };
       if (!(await bigTradeOk(bot))) return;
       engine.log(`Auto pick: ${marketName(p.symbol)} at ${p.score}% strength, buying ${p.dir === 'higher' ? 'Higher' : 'Lower'}.`);
       const run = engine.runBatch(bot, manualRisk(bot), { manual: true });
@@ -342,7 +405,7 @@ export function initTrade(app) {
   const ssCfg = () => ({ risk: Math.max(0, num('ssRisk', 0)), target: Math.max(0, num('ssTarget', 0)), dir: $('ssDir').value, gap: Math.max(0, num('ssGap', 1)) });
   function sessionBot() {
     const c = ssCfg();
-    const single = (dir, symbol) => ({ kind: 'hl', dir, symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')), stake: num('tStake', 1), count: 1 });
+    const single = (dir, symbol) => (st.kind === 'mult' ? tradeBot(dir, symbol, 'mult') : { kind: 'hl', dir, symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')), stake: num('tStake', 1), count: 1 });
     return {
       kind: 'scan', hold: c.dir === 'auto' ? 2 : 1, nameOf: marketName,
       pick: () => (c.dir === 'auto' ? app.pickBest('with') : { ok: true, symbol: market.symbol, dir: c.dir, score: 0, fixed: true }),
@@ -350,6 +413,7 @@ export function initTrade(app) {
       describe: (p) => (p.fixed ? `Session: buying ${p.dir === 'higher' ? 'Higher' : 'Lower'} on ${marketName(p.symbol)}.` : `Session: ${marketName(p.symbol)} at ${p.score}% strength, buying ${p.dir === 'higher' ? 'Higher' : 'Lower'}.`),
       botFor: async (p) => {
         if (p.symbol !== market.symbol) await app.changeMarket(p.symbol, { stopBots: false });
+        await ensureMults(p.symbol);
         return single(p.dir, p.symbol);
       },
     };
@@ -401,7 +465,7 @@ export function initTrade(app) {
       note.className = 'odds-line refuse';
       note.textContent = `The stake (${stake.toFixed(2)}) is more than the amount at risk. Lower the stake above.`;
     } else {
-      const winNet = st.quotes?.hi?.ok ? stake * (st.quotes.hi.R - 1) : stake * 0.95;
+      const winNet = st.kind === 'mult' ? Math.max(0.01, num('tMTp', 1)) : st.quotes?.hi?.ok ? stake * (st.quotes.hi.R - 1) : stake * 0.95;
       note.innerHTML = `At <b>${stake.toFixed(2)}</b> a trade, a win adds about <b>+${winNet.toFixed(2)}</b>. Reaching +${c.target.toFixed(2)} takes about <b>${Math.max(1, Math.ceil(c.target / winNet))}</b> more wins than losses; ${Math.floor(c.risk / stake)} more losses than wins ends it at −${c.risk.toFixed(2)}. Each trade wins about half the time, so either end can come first.`;
     }
   }
@@ -422,7 +486,7 @@ export function initTrade(app) {
     const box = $('aWorst');
     if (!a) { box.innerHTML = ''; return; }
     if (!a.ok) { box.innerHTML = `<p class="refuse">${esc(a.reason)}</p>`; return; }
-    const w = a.worst, risk = autoRisk(tradeBot('higher'));
+    const w = a.worst, risk = autoRisk(tradeBot('higher', market.symbol, 'rf'));
     box.innerHTML = `
       <div class="worst-row"><span class="k">Each batch stakes</span><span class="v">${a.batchCost.toFixed(2)}</span></div>
       <div class="worst-row"><span class="k">A win pays</span><span class="v gain">+${a.netWin.toFixed(2)}</span></div>
@@ -452,12 +516,12 @@ export function initTrade(app) {
         const b = hub.on((type, m) => fn(type, m));
         return () => { a(); b(); };
       },
-      botFor: (sig) => tradeBot(sig.dir, sig.symbol),
+      botFor: (sig) => tradeBot(sig.dir, sig.symbol, 'rf'),
       onSignal: (sig) => toast('info', `${esc(marketName(sig.symbol))}: ${sig.line.side} broken. Buying ${sig.dir === 'higher' ? 'Higher' : 'Lower'}.`),
     };
     trendEng.log(`Trend Breaker started: watching ${watchCount()} on ${trend.interval ? `${trend.interval}s` : '1-tick'} candles${trend.requireEngulfing ? ', engulfing candle required' : ''}.`);
     toast('info', `Auto-trade on. Watching ${esc(watchCount())} for a line break.`);
-    trendEng.start(trend, autoRisk(tradeBot('higher')), { auto }).finally(() => {
+    trendEng.start(trend, autoRisk(tradeBot('higher', market.symbol, 'rf')), { auto }).finally(() => {
       st.autoOn = false;
       hub.only([], 'trend');
       renderAuto(); renderChartBar(); app.renderBots?.();
@@ -474,11 +538,12 @@ export function initTrade(app) {
       sellable: p.is_valid_to_sell === 1 && !st.selling.has(p.contract_id),
       barrier: p.barrier !== null && p.barrier !== undefined ? Number(p.barrier) : null,
       entry: p.entry_spot ? Number(p.entry_spot) : null, entryEpoch: p.entry_spot_time || p.date_start,
-      start: p.date_start, expiry: p.date_expiry, profit: Number(p.profit || 0), now: p.current_spot_time,
+      levels: isMult(p) ? [['tp', p.limit_order?.take_profit?.value], ['sl', (p.limit_order?.stop_loss || p.limit_order?.stop_out)?.value]].filter(([, v]) => v).map(([kind, v]) => ({ kind, price: Number(v) })) : [],
+      start: p.date_start, expiry: isMult(p) ? null : p.date_expiry, profit: Number(p.profit || 0), now: p.current_spot_time,
       unit: p.tick_count ? 't' : 's', ticks: p.tick_count, ticksDone: Math.min(p.tick_stream?.length ?? 0, p.tick_count || 0),
     }));
   }
-  const NAMES = { HIGHER: 'Higher', LOWER: 'Lower', CALL: 'Higher', PUT: 'Lower', ONETOUCH: 'Touch' }; // match the buttons
+  const NAMES = { HIGHER: 'Higher', LOWER: 'Lower', CALL: 'Higher', PUT: 'Lower', ONETOUCH: 'Touch', MULTUP: 'Up', MULTDOWN: 'Down' }; // match the buttons
   const BOT_NAMES = { manual: 'Manual', auto: 'Auto Trade', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', lab: 'Digit Lab' };
   function renderTrades() {
     const now = Date.now() / 1000;
@@ -496,11 +561,11 @@ export function initTrade(app) {
       const busy = st.selling.has(p.contract_id), can = p.is_valid_to_sell === 1 && !busy;
       return `<li class="open-row"><span class="o-name">${esc(name)} · ${esc(marketName(p.underlying_symbol))}<span class="res open">${busy ? 'Closing…' : 'Open'}</span></span>
         <span class="o-pl ${pl >= 0 ? 'pos' : 'neg'}">${signed(pl)}<button type="button" class="o-close" data-close-id="${p.contract_id}" ${can ? '' : 'disabled'} aria-label="Close ${esc(name)} trade now at ${signed(pl)}" title="${can ? 'Close this trade now' : 'Deriv doesn’t allow selling this contract right now'}">×</button></span>
-        <span class="o-sub">Stake ${Number(p.buy_price).toFixed(2)} · pays ${Number(p.payout).toFixed(2)}</span>
-        <span class="o-time">${p.tick_count ? `${Math.min(p.tick_stream?.length ?? 0, p.tick_count)}/${p.tick_count} ticks` : left !== null ? `${left}s left` : ''}</span></li>`;
+        <span class="o-sub">${isMult(p) ? (() => { const l = multLimits(p); return `Stake ${Number(p.buy_price).toFixed(2)} · ×${p.multiplier} · TP ${l.tp ? `+${l.tp.toFixed(2)}` : 'off'} · SL ${l.sl ? `−${l.sl.toFixed(2)}` : 'stake'}`; })() : `Stake ${Number(p.buy_price).toFixed(2)} · pays ${Number(p.payout).toFixed(2)}`}</span>
+        <span class="o-time">${isMult(p) ? `open ${ago(p)}` : p.tick_count ? `${Math.min(p.tick_stream?.length ?? 0, p.tick_count)}/${p.tick_count} ticks` : left !== null ? `${left}s left` : ''}</span></li>`;
     }).concat(recent.map((t) => `<li class="settled"><span class="o-name">${esc(NAMES[t.type] || t.label)} · ${esc(marketName(t.symbol))}<span class="res ${t.status}">${t.status === 'won' ? 'Won' : 'Lost'}</span></span>
         <span class="o-pl ${t.profit >= 0 ? 'pos' : 'neg'}">${signed(t.profit)}</span>
-        <span class="o-sub">Stake ${t.buyPrice.toFixed(2)}${t.label.includes('(sold)') ? ' · sold early' : ''}</span>
+        <span class="o-sub">Stake ${t.buyPrice.toFixed(2)}${t.closedBy ? ` · <span class="o-why">${WHY[t.closedBy]}</span>` : t.label.includes('(sold)') ? ' · sold early' : ''}</span>
         <span class="o-time">${t.time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span></li>`));
     $('openList').innerHTML = rows.length ? rows.join('') : `<li class="empty">${page === 'manual' ? 'No trades yet. Tap Higher, Lower or Auto pick below.' : 'No trades from this bot yet.'}</li>`;
     $('closeAll').hidden = open.filter((p) => p.is_valid_to_sell === 1).length < 2;
@@ -555,7 +620,8 @@ export function initTrade(app) {
     const p = open[open.length - 1];
     const now = p.current_spot_time || Date.now() / 1000;
     let progress = 0, when = '';
-    if (p.tick_count) { const d = Math.min(p.tick_stream?.length ?? 0, p.tick_count); progress = d / p.tick_count; when = `${d}/${p.tick_count} ticks`; }
+    if (isMult(p)) { const l = multLimits(p), pr = Number(p.profit || 0), lo = l.sl || Number(p.buy_price); progress = l.tp ? Math.min(1, Math.max(0, (pr + lo) / (l.tp + lo))) : 0; when = `open ${ago(p)}`; }
+    else if (p.tick_count) { const d = Math.min(p.tick_stream?.length ?? 0, p.tick_count); progress = d / p.tick_count; when = `${d}/${p.tick_count} ticks`; }
     else if (p.date_expiry && p.date_start) { const tot = p.date_expiry - p.date_start; const el = Math.min(tot, Math.max(0, now - p.date_start)); progress = el / tot; when = `${Math.max(0, Math.round(tot - el))}s left`; }
     const name = NAMES[p.contract_type] || S.contractLabel(p.contract_type, p.barrier);
     bar.hidden = false;

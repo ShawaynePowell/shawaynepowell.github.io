@@ -61,6 +61,41 @@ export function contractLabel(contractType, barrier) {
   return barrier === null || barrier === undefined || barrier === '' ? n : `${n} ${barrier}`;
 }
 
+// ---------- multipliers (stay in until take profit or stop loss) ----------
+
+/**
+ * Odds of a Multiplier trade with a take profit and stop loss, treating price as a random walk
+ * (which Deriv's indices are, by design). P/L = stake × multiplier × move% − commission, so:
+ *  - take profit fires after a move of (tp + commission) ÷ (stake × multiplier) up,
+ *  - stop loss after (sl − commission) ÷ (stake × multiplier) down (no SL: the stake, i.e. stop out),
+ *  - chance of reaching TP first = SL distance ÷ (TP distance + SL distance) (gambler's ruin),
+ *  - average result = −commission, whatever TP and SL you choose,
+ *  - typical length ≈ TP distance × SL distance ÷ tick spread² (in ticks).
+ * sigma: tick-to-tick spread in price units; price: current price (both optional, for the length).
+ */
+export function multOdds({ stake, multiplier, tp, sl, commission, sigma = 0, price = 0 }) {
+  const N = stake * multiplier, c = commission || 0;
+  const loss = sl > 0 ? Math.min(sl, stake) : stake;
+  const up = tp > 0 ? (tp + c) / N : Infinity, down = Math.max(0, (loss - c) / N);
+  const winP = up === Infinity ? 0 : down / (up + down);
+  const ticks = sigma > 0 && price > 0 && up !== Infinity ? Math.round((up * price) * (down * price) / (sigma * sigma)) : null;
+  return {
+    winP, pLose: 1 - winP, netWin: tp > 0 ? round2(tp) : 0, netLoss: round2(loss),
+    breakEven: tp > 0 ? loss / (tp + loss) : 1, ev: -c, costPerRisk: c / loss, cost100: (100 * c) / loss, ticks,
+    upPct: up, downPct: down,
+  };
+}
+
+/** Why a Multiplier trade closed: 'tp', 'sl', 'stopout' or 'you' (sold by hand). */
+export function multClosedBy(profit, tp, sl, stake) {
+  const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 0.02);
+  if (tp > 0 && profit >= tp - 0.01) return 'tp';
+  if (sl > 0 && near(profit, -sl)) return 'sl';
+  if (profit <= -stake + 0.01) return 'stopout';
+  if (sl > 0 && profit < -sl) return 'sl'; // a fast move can close a little past the stop
+  return 'you';
+}
+
 // ---------- odds, cost, expected value ----------
 
 /** Payout ratio R: what one unit of stake returns on a win (stake included). */

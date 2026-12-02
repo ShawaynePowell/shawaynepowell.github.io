@@ -1,5 +1,5 @@
 // Live ticks, last-digit statistics, volatility estimate and quote helpers (public socket, no auth).
-import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=adfa1738eb';
+import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=c9eae13caa';
 
 export const MARKETS = [
   { symbol: 'R_10', name: 'Volatility 10' },
@@ -128,7 +128,33 @@ export class Pricer {
       return { error: e.message, code: e.code };
     }
   }
-  clear() { this.cache.clear(); }
+  /** Multiplier quote: Deriv's commission for this stake and multiplier. */
+  async priceMult({ symbol, contract_type, multiplier, stake, currency }) {
+    const params = { proposal: 1, amount: Number(stake), basis: 'stake', contract_type, currency: currency || 'USD', multiplier: Number(multiplier), underlying_symbol: symbol };
+    const k = this.key(params), hit = this.cache.get(k);
+    if (hit && Date.now() - hit.at < this.ttl) return hit.value;
+    try {
+      const r = await this.socket.send(params);
+      const value = { ask: r.proposal.ask_price, commission: Number(r.proposal.commission || 0) };
+      this.cache.set(k, { at: Date.now(), value });
+      return value;
+    } catch (e) {
+      return { error: e.message, code: e.code };
+    }
+  }
+  /** Multipliers this market offers (e.g. [40, 100, 200, 300, 400]), or [] if none. Cached per market. */
+  async multipliers(symbol) {
+    const k = `mult:${symbol}`, hit = this.cache.get(k);
+    if (hit) return hit.value;
+    try {
+      const r = await this.socket.send({ contracts_for: symbol });
+      const up = (r.contracts_for?.available || []).find((a) => a.contract_type === 'MULTUP');
+      const value = (up?.multiplier_range || []).map(Number);
+      this.cache.set(k, { at: Date.now(), value });
+      return value;
+    } catch { return []; }
+  }
+  clear() { for (const k of [...this.cache.keys()]) if (!k.startsWith('mult:')) this.cache.delete(k); }
 }
 
 /** Several markets streaming at once (watch-all). The active one is shared with the chart. */

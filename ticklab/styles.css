@@ -596,3 +596,11 @@ body[data-page="manual"] { padding-bottom: calc(156px + env(safe-area-inset-bott
 .fit-chip.use { background: #B48CFF; color: #1A0B33; }
 .str-row.off { opacity: .45; }
 @media (max-width: 420px) { .fit-row .fit-chip:not(.use) { display: none; } }
+
+/* trade type: until TP/SL (Multiplier) or fixed time (Rise/Fall) */
+.kind-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.kind-switch button { text-align: left; padding: 10px 12px; border-radius: 14px; border: 1px solid transparent; background: var(--card-2); color: var(--text-2); cursor: pointer; display: grid; gap: 3px; }
+.kind-switch button b { font: 700 14px/1.2 var(--num); color: var(--text); }
+.kind-switch button span { font-size: 12px; line-height: 1.3; }
+.kind-switch button[aria-pressed="true"] { border-color: var(--lime); background: color-mix(in srgb, var(--lime) 12%, var(--card-2)); }
+.o-why { font-weight: 600; }

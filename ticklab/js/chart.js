@@ -1,5 +1,5 @@
 // Canvas chart: candles or tick line, auto trend lines, drawings (draggable), open trades with live P/L.
-import { lineAt } from './trend.js?v=adfa1738eb';
+import { lineAt } from './trend.js?v=c9eae13caa';
 
 const C = {
   up: '#2FD08A', down: '#FF5A5F', grid: 'rgba(255,255,255,0.05)', axis: '#8B93A1', text: '#F2F4F7',
@@ -161,6 +161,16 @@ export class Chart {
         const y = L.y(t.barrier);
         ctx.strokeStyle = C.barrier; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(t.entryEpoch ? Math.max(0, L.x(t.entryEpoch)) : 0, y); ctx.lineTo(L.plotW, y); ctx.stroke(); ctx.setLineDash([]);
         tag(ctx, L.plotW + 2, y, t.barrier.toFixed(pip), C.barrier, '#1a1500');
+      }
+      // take profit / stop loss levels (Multipliers). Far-off levels sit at the edge with an arrow,
+      // so they don't squash the chart.
+      for (const lv of t.levels || []) {
+        const yRaw = L.y(lv.price), top = TOP + 2, bottom = TOP + L.plotH - 2;
+        const off = yRaw < top ? '↑' : yRaw > bottom ? '↓' : '';
+        const y = Math.min(bottom, Math.max(top, yRaw));
+        const col = lv.kind === 'tp' ? C.up : C.down;
+        if (!off) { ctx.strokeStyle = col; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(t.entryEpoch ? Math.max(0, L.x(t.entryEpoch)) : 0, y); ctx.lineTo(L.plotW, y); ctx.stroke(); ctx.setLineDash([]); }
+        tag(ctx, L.plotW + 2, y, `${lv.kind === 'tp' ? 'TP' : 'SL'}${off || ' '}${lv.price.toFixed(pip)}`, col, '#0b0d10');
       }
       if (t.entryEpoch && t.entry) {
         ctx.beginPath(); ctx.arc(L.x(t.entryEpoch), L.y(t.entry), 4.5, 0, 7); ctx.fillStyle = C.barrier; ctx.fill();

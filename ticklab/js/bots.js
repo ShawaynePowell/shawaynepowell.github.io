@@ -1,10 +1,10 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=adfa1738eb';
-import { marketName } from './market.js?v=adfa1738eb';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=adfa1738eb';
-import { triggerMatches, hybridCheck } from './strategies.js?v=adfa1738eb';
-import { MARKETS } from './market.js?v=adfa1738eb';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=adfa1738eb';
+import * as S from './strategies.js?v=c9eae13caa';
+import { marketName } from './market.js?v=c9eae13caa';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=c9eae13caa';
+import { triggerMatches, hybridCheck } from './strategies.js?v=c9eae13caa';
+import { MARKETS } from './market.js?v=c9eae13caa';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=c9eae13caa';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,7 +26,7 @@ const ICON = {
 };
 
 export const BOTS = [
-  { id: 'manual', name: 'Manual', color: '#8FD3FF', page: 'chart', bar: 'hl', desc: 'You tap Higher or Lower. Pick a duration (1 tick to 5 minutes) and a stake; every trade shows on the chart.' },
+  { id: 'manual', name: 'Manual', color: '#8FD3FF', page: 'chart', bar: 'hl', desc: 'You choose the direction: Buy Up or Sell Down. Until TP / SL keeps the trade open until your take profit or stop loss; Fixed time ends it after 1 tick to 5 minutes. Auto pick chooses by market strength instead.' },
   { id: 'auto', name: 'Auto Trade', color: '#B48CFF', page: 'chart', bar: 'bot', generic: true, desc: 'Scans every market’s strength each second. When the strongest reaches your Auto pick level, it shows that market on the chart and trades Rise/Fall with (or against) its drift.' },
   { id: 'trend', name: 'Trend Breaker', color: '#C8F169', page: 'chart', bar: 'bot', desc: 'Draws support and resistance from swing points and trades when a candle closes through one. Works on 1-tick candles too.' },
   { id: 'scalp', name: 'Tick Scalper', color: '#FFB547', page: 'chart', bar: 'bot', generic: true, desc: 'Watches every tick. After a run of ticks in one direction, it buys a short Rise or Fall, with the run or against it.' },
@@ -62,7 +62,11 @@ const SCHEMA = {
     { id: 'level', label: 'Only trade at strength', type: 'select', value: '90', options: [['70', '70%+'], ['80', '80%+'], ['85', '85%+'], ['90', '90%+'], ['95', '95%+'], ['98', '98%+']] },
     { id: 'hold', label: 'Signal must hold for', type: 'select', value: '3', options: [['1', '1 second'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']] },
     { id: 'mode', label: 'Trade', type: 'select', value: 'with', options: [['with', 'With the drift'], ['against', 'Against the drift']] },
-    { id: 'dur', label: 'Trade length', type: 'select', value: '5t', options: DURS },
+    { id: 'ctype', label: 'Trade type', type: 'select', value: 'rf', options: [['rf', 'Fixed time (Rise/Fall)'], ['mult', 'Until TP / SL (Multiplier)']] },
+    { id: 'dur', label: 'Trade length', type: 'select', value: '5t', options: DURS, show: (c) => c.ctype !== 'mult' },
+    { id: 'mtp', label: 'Take profit', type: 'number', value: 5, min: 0.1, step: 1, show: (c) => c.ctype === 'mult' },
+    { id: 'msl', label: 'Stop loss', type: 'number', value: 5, min: 0.1, step: 1, show: (c) => c.ctype === 'mult' },
+    { id: 'mmult', label: 'Multiplier', type: 'select', value: '0', options: [['0', 'Lowest (cheapest, slowest)'], ['1', '2nd lowest'], ['2', 'Middle'], ['3', '2nd highest'], ['4', 'Highest (fastest, dearest)']], show: (c) => c.ctype === 'mult' },
     { id: 'markets', label: 'Markets to trade', type: 'select', value: 'all', options: [['best3', 'Best 3 in Market fit'], ['fit', 'Only Market fit passes'], ['all', 'All markets']] },
     { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
     ...RISK(false),
@@ -131,18 +135,23 @@ export function initBots(app) {
     if (id === 'auto') {
       const [duration, unit] = parseDur(c.dur);
       const stake = +c.stake;
+      const mult = c.ctype === 'mult' ? { idx: +c.mmult || 0, tp: Math.max(0, +c.mtp || 0), sl: Math.min(stake, Math.max(0, +c.msl || 0)) } : null; // a stop loss above the stake = close at the stake
       return {
-        kind: 'scan', stake, duration, unit, mode: c.mode, nameOf: marketName, hold: Math.max(1, +c.hold || 3),
+        kind: 'scan', stake, duration, unit, mode: c.mode, nameOf: marketName, hold: Math.max(1, +c.hold || 3), mult,
         pick: () => {
           const f = st.fit.auto;
           if (c.markets !== 'all' && !f?.ready) return { ok: false, reason: 'Checking which markets fit Auto Trade…' };
-          return app.pickBest(c.mode, true, c.markets === 'all' ? null : f.allowed);
+          return app.pickBest(c.mode, true, autoAllowed(c));
         },
         onWait: (p) => { st.autoWait = p; },
         botFor: async (p) => {
           if (p.symbol !== market.symbol) {
             app.toast?.('info', `${esc(marketName(p.symbol))} is strongest (${p.score}%). Switching the chart to it.`);
             await app.changeMarket(p.symbol, { stopBots: false });
+          }
+          if (mult) {
+            const list = await pricer.multipliers(p.symbol);
+            return { kind: 'mult', dir: p.dir, symbol: p.symbol, stake, multiplier: list[Math.min(mult.idx, list.length - 1)] || 0, tp: mult.tp, sl: mult.sl };
           }
           return { kind: 'hl', dir: p.dir, offset: 0, duration, unit, stake, count: 1, symbol: p.symbol };
         },
@@ -157,6 +166,12 @@ export function initBots(app) {
     if (id === 'hybrid') return { kind: 'hybrid', a: +c.a, b: +c.b, target: +c.target };
     if (id === 'touch') return { kind: 'touch2', offset: market.sigma(100) * +c.mult, duration: +c.ticks, target: +c.target };
     return null;
+  }
+  // Markets Auto Trade may pick: Market fit's choice, minus Bull/Bear for Multipliers (Deriv offers none there).
+  function autoAllowed(c) {
+    const fit = c.markets === 'all' ? null : st.fit.auto?.allowed;
+    if (c.ctype !== 'mult') return fit;
+    return new Set(MARKETS.map((m) => m.symbol).filter((s) => !/^RD/.test(s) && (!fit || fit.has(s))));
   }
   function riskFor(id) {
     const c = st.cfg[id];
@@ -262,7 +277,9 @@ export function initBots(app) {
     if (e.type === 'change' && (f.id === 'stake' || f.id === 'count')) fitLimits(id);
     saveCfg(id);
     if (id === 'auto' && f.id === 'level' && e.type === 'change') app.setPickThreshold(el.value);
-    const affectsLayout = SCHEMA[id].some((x) => x.show) && e.type === 'change';
+    // Only dropdowns and switches show or hide other fields. Redrawing after a number field would
+    // pull focus back to it while you're already typing in the next one.
+    const affectsLayout = f.type !== 'number' && SCHEMA[id].some((x) => x.show) && e.type === 'change';
     if (affectsLayout) { renderCard(); document.getElementById(`cfg-${id}-${f.id}`)?.focus(); }
     renderStage();
     renderBotBar();
@@ -295,6 +312,13 @@ export function initBots(app) {
     box.className = 'odds-line';
     if (!a) { box.textContent = 'Pricing…'; if (worst) worst.innerHTML = ''; return; }
     if (!a.ok) { box.className = 'odds-line refuse'; box.textContent = a.reason; if (worst) worst.innerHTML = ''; return; }
+    if (a.mult) {
+      const len = a.ticks ? a.ticks * (/^1HZ/.test(market.symbol) ? 1 : 2) : 0;
+      const lenTxt = len ? ` Usually lasts about <b>${len < 90 ? `${Math.round(len)} seconds` : len < 5400 ? `${Math.round(len / 60)} minutes` : `${(len / 3600).toFixed(1)} hours`}</b>.` : '';
+      box.innerHTML = `Each trade stakes <b>${a.batchCost.toFixed(2)}</b> at ×${a.multiplier} and closes at <b>+${a.netWin.toFixed(2)}</b> or <b>−${a.netLoss.toFixed(2)}</b>. The take profit comes first about <b>${(a.winP * 100).toFixed(0)}%</b> of the time. Deriv’s commission is <span class="cost">${a.commission.toFixed(2)} a trade, ≈${a.cost100.toFixed(2)} per $100 at risk</span>.${lenTxt}`;
+      if (worst) worst.innerHTML = '';
+      return;
+    }
     const approx = a.exact ? '' : '≈';
     const two = a.stakes ? `Stakes <b>${a.stakes[0].toFixed(2)} + ${a.stakes[1].toFixed(2)}</b>. ` : `Each trade stakes <b>${a.batchCost.toFixed(2)}</b>. `;
     box.innerHTML = `${two}A win pays <b>+${a.netWin.toFixed(2)}</b> and happens ${approx}<b>${(a.winP * 100).toFixed(0)}%</b> of the time${a.exact ? ' (exact for digits)' : ', from Deriv’s prices'}. Deriv keeps <span class="cost">${approx}${a.cost100.toFixed(2)} per $100</span> on average.`;
@@ -313,11 +337,11 @@ export function initBots(app) {
     if (!box || !market.quotes.length) return;
     if (id === 'auto') {
       const fa = st.fit.auto, mk = st.cfg.auto.markets;
-      const p = mk !== 'all' && !fa?.ready ? { ok: false, reason: 'Checking which markets fit Auto Trade…' } : app.pickBest(st.cfg.auto.mode, true, mk === 'all' ? null : fa.allowed);
+      const p = mk !== 'all' && !fa?.ready ? { ok: false, reason: 'Checking which markets fit Auto Trade…' } : app.pickBest(st.cfg.auto.mode, true, autoAllowed(st.cfg.auto));
       const b = p.best, w = app.engines.auto.running ? st.autoWait : null;
       const hold = Math.max(1, +st.cfg.auto.hold || 3);
       const status = p.ok
-        ? (w?.held ? `<b class="go">confirming ${Math.min(w.held, hold)}/${hold}s</b>` : `<b class="go">signal: buy ${p.dir === 'higher' ? 'Rise' : 'Fall'}</b>`)
+        ? (w?.held ? `<b class="go">confirming ${Math.min(w.held, hold)}/${hold}s</b>` : `<b class="go">signal: buy ${p.dir === 'higher' ? (st.cfg.auto.ctype === 'mult' ? 'Up' : 'Rise') : (st.cfg.auto.ctype === 'mult' ? 'Down' : 'Fall')}</b>`)
         : b && b.score < app.pickThreshold() ? 'waiting' : 'short and long moves disagree, waiting';
       box.innerHTML = b
         ? `<p class="run-text">Strongest now: <b>${esc(marketName(b.symbol))}</b> ${b.dir === 'higher' ? '▲' : '▼'} <b>${b.score}%</b> · needs ${app.pickThreshold()}% · ${status}</p>`

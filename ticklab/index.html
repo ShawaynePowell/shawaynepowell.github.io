@@ -18,8 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=adfa1738eb">
-<script type="module" src="js/app.js?v=adfa1738eb"></script>
+<link rel="stylesheet" href="styles.css?v=c9eae13caa">
+<script type="module" src="js/app.js?v=c9eae13caa"></script>
 </head>
 <body data-tab="chart" data-page="manual">
 <a class="skip" href="#main">Skip to trading</a>
@@ -101,6 +101,15 @@
 
     <section class="card trade-card" aria-labelledby="h-trade" data-pages="manual trend">
       <h2 id="h-trade">Trade</h2>
+      <div class="kind-switch" role="group" aria-label="Trade type" id="tKind" data-pages="manual">
+        <button type="button" data-kind="mult" aria-pressed="true"><b>Until TP / SL</b><span>Stays open until your take profit or stop loss</span></button>
+        <button type="button" data-kind="rf" aria-pressed="false"><b>Fixed time</b><span>Rise/Fall: ends after 1 tick to 5 minutes</span></button>
+      </div>
+      <div class="fields two" id="tMultBox">
+        <div class="field"><label for="tMTp">Take profit</label><input id="tMTp" type="number" inputmode="decimal" min="0.1" step="1" value="5"></div>
+        <div class="field"><label for="tMSl">Stop loss</label><input id="tMSl" type="number" inputmode="decimal" min="0.1" step="1" value="5"></div>
+        <div class="field"><label for="tMult">Multiplier</label><select id="tMult"></select></div>
+      </div>
       <div class="chips" role="group" aria-label="How long the trade lasts" id="tDur">
         <button type="button" data-d="1" data-u="t" aria-pressed="false">1 tick</button>
         <button type="button" data-d="5" data-u="t" aria-pressed="false">5 ticks</button>
