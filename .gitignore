@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env*
+qa/
+test-results/
+playwright-report/
+*.log
+ticklab-app.zip
+data/
+shawaynepowell.github.io/

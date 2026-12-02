@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TickLab</title>
+<meta name="description" content="Trade Deriv synthetic indices from your phone: live candles, auto trend lines, Higher/Lower and digit trades, with the cost of every trade shown up front.">
+<meta name="theme-color" content="#0E1014">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TickLab">
+<meta property="og:title" content="TickLab">
+<meta property="og:description" content="Deriv synthetic indices with live candles, trend lines and honest odds.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body data-tab="chart" data-page="manual">
+<a class="skip" href="#main">Skip to trading</a>
+
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#C8F169"/><g fill="#0E1014"><rect x="6" y="17" width="3" height="9" rx="1"/><rect x="11" y="12" width="3" height="14" rx="1"/><rect x="16" y="7" width="3" height="19" rx="1"/><rect x="21" y="14" width="3" height="12" rx="1"/></g></svg>
+      <span>TickLab</span>
+    </div>
+    <div class="market-pick">
+      <label for="market" class="sr-only">Market</label>
+      <select id="market"></select>
+      <span class="conn" id="conn" role="status">Connecting</span>
+    </div>
+    <button type="button" class="acct" id="acctBtn" aria-haspopup="dialog">
+      <span class="badge" id="acctBadge">Connect</span>
+      <span class="acct-bal num" id="acctBal"></span>
+    </button>
+  </div>
+  <div class="posbar" id="posBar" hidden></div>
+  <nav class="botbar" aria-label="Bots">
+    <div class="botbar-in" id="botbar" role="tablist" aria-label="Choose a bot"></div>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="banner" id="connectPanel" aria-labelledby="h-connect">
+    <div>
+      <h2 id="h-connect">Connect your Deriv account to trade</h2>
+      <p>Prices are live now. Trading needs an App ID and a token from Deriv. It takes about two minutes.</p>
+    </div>
+    <button type="button" class="btn primary" id="openConnect">Connect account</button>
+  </section>
+
+  <section class="card bothead" id="botHead" aria-live="polite"></section>
+
+  <div class="view" id="view-chart">
+    <section class="card chart-card" aria-labelledby="h-chart" data-pages="manual trend scalp">
+      <div class="chart-head">
+        <div class="quote">
+          <h2 id="h-chart" class="sr-only">Live chart</h2>
+          <p class="q num" id="cPrice">—</p>
+          <p class="q-sub"><span id="cName"></span><span class="pill" id="cStatus" hidden></span></p>
+        </div>
+        <div class="chart-tools">
+          <div class="seg small" role="group" aria-label="Candle size" id="cInterval">
+            <button type="button" data-int="0" aria-pressed="false">1 tick</button>
+            <button type="button" data-int="5" aria-pressed="false">5s</button>
+            <button type="button" data-int="15" aria-pressed="true">15s</button>
+            <button type="button" data-int="60" aria-pressed="false">1m</button>
+          </div>
+          <button type="button" class="icon-btn" id="cDrawBtn" aria-haspopup="dialog" aria-label="Lines and drawing tools">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 20 20 4M4 20l1-4 11-11 3 3L8 19z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="chart" aria-label="Price chart" role="img"></canvas>
+        <div class="zoom" role="group" aria-label="Zoom">
+          <button type="button" class="icon-btn small" id="zoomOut" aria-label="Zoom out">−</button>
+          <button type="button" class="icon-btn small" id="zoomIn" aria-label="Zoom in">+</button>
+        </div>
+        <p class="draw-hint" id="drawHint" hidden></p>
+      </div>
+    </section>
+
+    <section class="card trade-card" aria-labelledby="h-trade" data-pages="manual trend">
+      <h2 id="h-trade">Trade</h2>
+      <div class="chips" role="group" aria-label="How long the trade lasts" id="tDur">
+        <button type="button" data-d="1" data-u="t" aria-pressed="false">1 tick</button>
+        <button type="button" data-d="5" data-u="t" aria-pressed="false">5 ticks</button>
+        <button type="button" data-d="15" data-u="s" aria-pressed="false">15s</button>
+        <button type="button" data-d="30" data-u="s" aria-pressed="false">30s</button>
+        <button type="button" data-d="1" data-u="m" aria-pressed="false">1m</button>
+        <button type="button" data-d="2" data-u="m" aria-pressed="true">2m</button>
+        <button type="button" data-d="5" data-u="m" aria-pressed="false">5m</button>
+      </div>
+      <div class="fields two">
+        <div class="field" id="tStakeField"><label for="tStake">Stake</label><input id="tStake" type="number" inputmode="decimal" min="0.35" step="0.5" value="5"></div>
+        <div class="field" id="tTargetField" hidden><label for="tTarget">Profit per win</label><input id="tTarget" type="number" inputmode="decimal" min="0.1" step="0.5" value="2"></div>
+      </div>
+      <p class="odds-line" id="tOdds" aria-live="polite"></p>
+      <details class="more" id="tMore">
+        <summary>More options</summary>
+        <div class="fields two">
+          <div class="field" id="tCountField"><label for="tCount">Trades per tap</label><input id="tCount" type="number" inputmode="numeric" min="1" max="10" step="1" value="1"></div>
+          <div class="field"><label for="tTp">Take profit (sell early at)</label><input id="tTp" type="number" inputmode="decimal" min="0" step="0.5" placeholder="Off"></div>
+          <div class="field"><label for="tOff">Barrier distance</label><input id="tOff" type="number" inputmode="decimal" step="0.01" value="0"></div>
+        </div>
+        <p class="hint" id="tOffHint"></p>
+        <label class="switch row"><input type="checkbox" id="tDouble"><span>Buy both sides (Higher above + Lower below)</span></label>
+      </details>
+    </section>
+
+    <section class="card auto-card" aria-labelledby="h-auto" data-pages="trend">
+      <div class="card-head">
+        <h2 id="h-auto">Auto-trade</h2>
+        <span class="pill" id="aState">Off</span>
+      </div>
+      <ol class="rules">
+        <li>TickLab draws a <b>support</b> line under the lows and a <b>resistance</b> line over the highs.</li>
+        <li>A line is <b>ready</b> once price has touched it 3 times.</li>
+        <li>When a candle closes <b>above resistance</b>, it buys <b>Higher</b>. Below support, it buys <b>Lower</b>. It uses your stake and duration above.</li>
+      </ol>
+      <div class="live-status" id="aLive" aria-live="off"></div>
+      <label class="switch row"><input type="checkbox" id="aWatch"><span>Watch all markets</span></label>
+      <details class="more" id="aRisk">
+        <summary>Limits and filters</summary>
+        <div class="fields two">
+          <div class="field"><label for="aDay">Stop if down today by</label><input id="aDay" type="number" inputmode="decimal" min="0" step="1" value="20"></div>
+          <div class="field"><label for="aUp">Stop when up by</label><input id="aUp" type="number" inputmode="decimal" min="0" step="1" value="20"></div>
+          <div class="field"><label for="aMax">Max stake per trade</label><input id="aMax" type="number" inputmode="decimal" min="0" step="1" value="50"></div>
+          <div class="field"><label for="aPause">Wait between trades, s</label><input id="aPause" type="number" inputmode="decimal" min="0" step="1" value="5"></div>
+          <div class="field"><label for="aSteps">Recovery steps</label><input id="aSteps" type="number" inputmode="numeric" min="1" max="6" value="2"></div>
+          <div class="field"><label for="aMult">Multiplier</label><input id="aMult" type="number" inputmode="decimal" min="1" step="0.1" value="2"></div>
+        </div>
+        <label class="switch row"><input type="checkbox" id="aEngulf" checked><span>Only on a strong (engulfing) candle</span></label>
+        <label class="switch row"><input type="checkbox" id="aMart"><span>Martingale: raise the stake after a loss</span></label>
+        <div class="worst" id="aWorst" aria-live="polite"></div>
+      </details>
+      <p class="fine">Line breaks don’t predict the next move: in testing on real Deriv history they won about 50% of the time, like a coin flip, against the 51.2% needed to break even. Use demo first.</p>
+    </section>
+
+    <section class="card botcard" id="botCardChart" data-pages="scalp" aria-label="Bot settings"></section>
+  </div>
+
+  <div class="view" id="view-digits" hidden>
+  <section class="card stage" id="botStage" data-pages="speed bulk hybrid touch" aria-live="off"></section>
+  <section class="card market" aria-labelledby="h-market" data-pages="lab">
+    <h2 id="h-market" class="sr-only">Last digits</h2>
+    <div class="price-row">
+      <p class="price num" id="price" aria-live="off"><span id="priceHead">—</span><span class="price-digit" id="priceDigit"></span></p>
+      <p class="price-meta"><span id="marketName"></span><span id="sigma" class="muted"></span></p>
+    </div>
+    <ol class="tape" id="tape" aria-label="Last 16 digits, newest last"></ol>
+
+    <div class="mixer" aria-labelledby="h-meter">
+      <div class="mixer-head">
+        <h3 id="h-meter">Last-digit meter</h3>
+        <div class="seg small" role="group" aria-label="Ticks counted" id="windowSeg">
+          <button type="button" data-win="100" aria-pressed="false">100</button>
+          <button type="button" data-win="500" aria-pressed="false">500</button>
+          <button type="button" data-win="1000" aria-pressed="true">1000</button>
+        </div>
+      </div>
+      <div class="channels" id="channels" role="img" aria-label="Share of each last digit"></div>
+      <p class="note">Last digits on synthetic indices are random. These counts describe past ticks and don’t predict the next one.</p>
+    </div>
+  </section>
+    <section class="card" id="botCardDigits" data-pages="speed bulk hybrid touch" aria-label="Bot settings"></section>
+    <section class="card" id="simpleView" aria-labelledby="h-simple" data-pages="lab">
+      <div class="card-head"><h2 id="h-simple">Pick a setup</h2></div>
+      <div class="setups" id="setups" role="radiogroup" aria-labelledby="h-simple"></div>
+      <div class="fields three">
+        <div class="field">
+          <label for="sStake" id="sStakeLabel">Stake</label>
+          <input id="sStake" type="number" inputmode="decimal" min="0.35" step="0.01" value="1">
+        </div>
+        <div class="field">
+          <label for="sDown">Stop if down today by</label>
+          <input id="sDown" type="number" inputmode="decimal" min="0" step="1" value="10">
+        </div>
+        <div class="field">
+          <label for="sUp">Stop when up by</label>
+          <input id="sUp" type="number" inputmode="decimal" min="0" step="1" value="5">
+        </div>
+      </div>
+      <div class="worst" id="simpleWorst" aria-live="polite"></div>
+    </section>
+
+    <section class="card" id="proView" aria-labelledby="h-pro" hidden>
+      <div class="card-head"><h2 id="h-pro">Digit bots</h2></div>
+      <div class="tabs" role="tablist" aria-label="Bot" id="botTabs">
+        <button type="button" role="tab" id="tab-bulk" aria-controls="bot-bulk" aria-selected="true">Bulk trader</button>
+        <button type="button" role="tab" id="tab-speed" aria-controls="bot-speed" aria-selected="false" tabindex="-1">Speedbot</button>
+        <button type="button" role="tab" id="tab-touch" aria-controls="bot-touch" aria-selected="false" tabindex="-1">Touch + Touch</button>
+        <button type="button" role="tab" id="tab-hybrid" aria-controls="bot-hybrid" aria-selected="false" tabindex="-1">Hybrid</button>
+      </div>
+
+      <div class="tabpanel" role="tabpanel" id="bot-bulk" aria-labelledby="tab-bulk">
+        <div class="seg wide" role="group" aria-label="Contract family" id="bulkFamily">
+          <button type="button" data-fam="evenodd" aria-pressed="true">Even / Odd</button>
+          <button type="button" data-fam="overunder" aria-pressed="false">Over / Under</button>
+          <button type="button" data-fam="matchdiff" aria-pressed="false">Matches / Differs</button>
+        </div>
+        <div class="fields three">
+          <div class="field" id="bulkBarrierField">
+            <label for="bulkBarrier">Digit</label>
+            <select id="bulkBarrier"></select>
+          </div>
+          <div class="field">
+            <label for="bulkStake">Stake each</label>
+            <input id="bulkStake" type="number" inputmode="decimal" min="0.35" step="0.01" value="1">
+          </div>
+          <div class="field">
+            <label for="bulkCount">Contracts per batch</label>
+            <input id="bulkCount" type="number" inputmode="numeric" min="1" max="20" step="1" value="2">
+          </div>
+        </div>
+        <p class="label-sm">Side. The share is how often it won over the last 100 ticks.</p>
+        <div class="sides" id="bulkSides" role="radiogroup" aria-label="Side"></div>
+      </div>
+
+      <div class="tabpanel" role="tabpanel" id="bot-speed" aria-labelledby="tab-speed" hidden>
+        <div class="fields three">
+          <div class="field">
+            <label for="spType">Contract</label>
+            <select id="spType">
+              <option value="DIGITEVEN">Even</option><option value="DIGITODD">Odd</option>
+              <option value="DIGITOVER">Over</option><option value="DIGITUNDER">Under</option>
+              <option value="DIGITMATCH">Matches</option><option value="DIGITDIFF" selected>Differs</option>
+            </select>
+          </div>
+          <div class="field" id="spBarrierField">
+            <label for="spBarrier">Digit</label>
+            <select id="spBarrier"></select>
+          </div>
+          <div class="field">
+            <label for="spStake">Stake</label>
+            <input id="spStake" type="number" inputmode="decimal" min="0.35" step="0.01" value="1">
+          </div>
+        </div>
+        <div class="fields three">
+          <div class="field">
+            <label for="spMode">Buy when</label>
+            <select id="spMode">
+              <option value="every">Every tick</option>
+              <option value="digit">Last digit is</option>
+              <option value="run">Last few ticks all</option>
+            </select>
+          </div>
+          <div class="field" id="spDigitField" hidden>
+            <label for="spDigit">Digit</label>
+            <select id="spDigit"></select>
+          </div>
+          <div class="field" id="spRunN" hidden>
+            <label for="spN">How many ticks</label>
+            <input id="spN" type="number" inputmode="numeric" min="1" max="10" value="3">
+          </div>
+          <div class="field" id="spRunCond" hidden>
+            <label for="spCond">Were</label>
+            <select id="spCond"><option value="even">Even</option><option value="odd">Odd</option><option value="over">Over</option><option value="under">Under</option></select>
+          </div>
+          <div class="field" id="spRunX" hidden>
+            <label for="spX">Than digit</label>
+            <select id="spX"></select>
+          </div>
+        </div>
+        <p class="muted small">One contract per matching tick. The next one waits until the last has settled. A trigger is a timing rule, not a signal: the next digit is just as random.</p>
+      </div>
+
+      <div class="tabpanel" role="tabpanel" id="bot-touch" aria-labelledby="tab-touch" hidden>
+        <div class="fields three">
+          <div class="field">
+            <label for="ttOffset">Offset from entry</label>
+            <input id="ttOffset" type="number" inputmode="decimal" min="0" step="0.01">
+          </div>
+          <div class="field">
+            <label for="ttTicks">Ticks</label>
+            <input id="ttTicks" type="number" inputmode="numeric" min="5" max="10" value="5">
+          </div>
+          <div class="field">
+            <label for="ttTarget">Profit per win</label>
+            <input id="ttTarget" type="number" inputmode="decimal" min="0.1" step="0.5" value="2">
+          </div>
+        </div>
+        <div class="chips" id="ttMultiples" role="group" aria-label="Offset as a multiple of the recent tick spread"></div>
+        <p class="muted small">Buys a touch above and a touch below the entry price. Stakes are sized so either leg alone nets your profit per win.</p>
+      </div>
+
+      <div class="tabpanel" role="tabpanel" id="bot-hybrid" aria-labelledby="tab-hybrid" hidden>
+        <div class="fields three">
+          <div class="field">
+            <label for="hyA">Over</label>
+            <select id="hyA"></select>
+          </div>
+          <div class="field">
+            <label for="hyB">Under</label>
+            <select id="hyB"></select>
+          </div>
+          <div class="field">
+            <label for="hyTarget">Profit per win</label>
+            <input id="hyTarget" type="number" inputmode="decimal" min="0.1" step="0.5" value="1">
+          </div>
+        </div>
+        <p class="muted small" id="hyCover"></p>
+      </div>
+
+      <fieldset class="risk">
+        <legend>Risk</legend>
+        <div class="fields four">
+          <label class="switch field-switch"><input type="checkbox" id="rMart"><span>Martingale</span></label>
+          <div class="field"><label for="rSteps">Recovery steps</label><input id="rSteps" type="number" inputmode="numeric" min="1" max="8" value="3"></div>
+          <div class="field" id="rMultField"><label for="rMult">Multiplier</label><input id="rMult" type="number" inputmode="decimal" min="1" max="20" step="0.1" value="2"></div>
+          <div class="field" id="rExtraField" hidden><label for="rExtra">Recovery extra</label><input id="rExtra" type="number" inputmode="decimal" min="0" step="0.5" value="1"></div>
+          <div class="field"><label for="rMax">Max stake per batch</label><input id="rMax" type="number" inputmode="decimal" min="0" step="1" value="50"></div>
+          <div class="field"><label for="rDay">Daily loss limit</label><input id="rDay" type="number" inputmode="decimal" min="0" step="1" value="20"></div>
+          <div class="field"><label for="rTp">Take profit</label><input id="rTp" type="number" inputmode="decimal" min="0" step="1" value="10"></div>
+          <div class="field"><label for="rPause">Pause between batches, s</label><input id="rPause" type="number" inputmode="decimal" min="0" step="0.5" value="1"></div>
+          <label class="switch field-switch"><input type="checkbox" id="rBust" checked><span>Stop when every step loses</span></label>
+        </div>
+      </fieldset>
+      <div class="worst" id="proWorst" aria-live="polite"></div>
+    </section>
+    <section class="card finder" id="finder" aria-labelledby="h-finder" data-pages="lab">
+      <div class="finder-head">
+        <h2 id="h-finder">Setup finder</h2>
+        <button type="button" class="btn ghost" id="finderRun">Price setups</button>
+      </div>
+      <p class="muted small">Prices every digit setup on this market at your stake, plus Touch + Touch at 0.8–2.5× the recent tick spread. A higher win rate means smaller wins, not more profit.</p>
+      <div class="seg small" role="group" aria-label="Minimum win rate" id="finderMin">
+        <button type="button" data-min="50" aria-pressed="true">50%+</button>
+        <button type="button" data-min="70" aria-pressed="false">70%+</button>
+        <button type="button" data-min="80" aria-pressed="false">80%+</button>
+        <button type="button" data-min="90" aria-pressed="false">90%+</button>
+      </div>
+      <div class="finder-list" id="finderList" aria-live="polite"></div>
+    </section>
+  </div>
+
+    <section class="card positions" aria-labelledby="h-open" data-pages="manual trend scalp speed bulk hybrid touch lab">
+      <h2 id="h-open">Trades</h2>
+      <ul class="open-list" id="openList"><li class="empty">No trades yet. Tap Higher or Lower below.</li></ul>
+    </section>
+
+  <div class="view" id="view-board" hidden>
+    <section class="card board" id="board" aria-labelledby="h-board"></section>
+  </div>
+
+  <section class="card results" aria-labelledby="h-results" data-pages="board">
+    <div class="results-head">
+      <h2 id="h-results">Results</h2>
+      <div class="tabs" role="tablist" aria-label="Results" id="resTabs">
+        <button type="button" role="tab" id="tab-sum" aria-controls="res-sum" aria-selected="true">Summary</button>
+        <button type="button" role="tab" id="tab-tx" aria-controls="res-tx" aria-selected="false" tabindex="-1">Transactions</button>
+        <button type="button" role="tab" id="tab-log" aria-controls="res-log" aria-selected="false" tabindex="-1">Journal</button>
+      </div>
+    </div>
+    <div class="tabpanel" role="tabpanel" id="res-sum" aria-labelledby="tab-sum">
+      <dl class="stats" id="stats"></dl>
+      <p class="track" id="track" aria-live="polite"></p>
+    </div>
+    <div class="tabpanel" role="tabpanel" id="res-tx" aria-labelledby="tab-tx" hidden>
+      <div class="tx-head"><button type="button" class="btn ghost" id="csvBtn">Download CSV</button></div>
+      <div class="tx-wrap"><table class="tx" id="txTable">
+        <thead><tr><th scope="col">Time</th><th scope="col">Contract</th><th scope="col" class="r">Stake</th><th scope="col" class="r">Payout</th><th scope="col" class="r">Profit</th><th scope="col" class="r">Entry / exit</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+    <div class="tabpanel" role="tabpanel" id="res-log" aria-labelledby="tab-log" hidden>
+      <ol class="journal" id="journal"></ol>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p>TickLab is not affiliated with Deriv. Every contract has a cost built into its price and no setup removes it. Start on a demo account.</p>
+  </footer>
+</main>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<div class="actionbar" id="chartBar">
+  <div class="actionbar-in hl">
+    <p class="action-note" id="chartNote" role="status"></p>
+    <button type="button" class="btn trade up" id="btnHigher" disabled><span>Higher</span><small id="payHigher">—</small></button>
+    <button type="button" class="btn trade down" id="btnLower" disabled><span>Lower</span><small id="payLower">—</small></button>
+  </div>
+</div>
+
+<div class="actionbar" id="botBar" hidden>
+  <div class="actionbar-in botrun">
+    <p class="action-note" id="botNote" role="status"></p>
+    <button type="button" class="btn ghost big" id="botOnce" disabled>Trade once</button>
+    <button type="button" class="btn primary big" id="botStart" disabled>Start bot</button>
+  </div>
+</div>
+
+<div class="actionbar" id="actionbar" hidden>
+  <div class="actionbar-in">
+    <p class="action-note" id="actionNote" role="status"></p>
+    <label class="switch"><input type="checkbox" id="auto"><span>Auto</span></label>
+    <button type="button" class="btn primary big" id="goBtn" disabled>Connect to trade</button>
+  </div>
+</div>
+
+<dialog id="connectDialog" class="sheet" aria-labelledby="h-cdlg">
+  <div class="dlg">
+    <div class="card-head"><h2 id="h-cdlg">Connect to Deriv</h2><button type="button" class="icon-btn small" data-close aria-label="Close">×</button></div>
+    <ol class="steps">
+      <li>Open <a href="https://developers.deriv.com/" target="_blank" rel="noopener">developers.deriv.com</a> and sign in with your Deriv account.</li>
+      <li>Register an app and choose <b>personal access token (PAT)</b>. No redirect URL is needed. Copy its <b>App ID</b>.</li>
+      <li>Create a <b>personal access token</b> with the <b>trade</b> scope and copy it. Deriv may show it only once.</li>
+      <li>Paste both below. TickLab opens your demo account first.</li>
+    </ol>
+      <form id="connectForm" novalidate>
+        <div class="field">
+          <label for="appId">App ID</label>
+          <input id="appId" name="appId" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        </div>
+        <div class="field">
+          <label for="token">Personal access token</label>
+          <input id="token" name="token" type="password" autocomplete="off" spellcheck="false" required>
+        </div>
+        <p class="form-error" id="connectError" role="alert" hidden></p>
+        <button type="submit" class="btn primary" id="connectBtn">Connect account</button>
+      </form>
+    <p class="fine">The token stays in this browser tab only and is sent only to Deriv. It’s cleared when you close the tab. You can revoke it on Deriv any time.</p>
+  </div>
+</dialog>
+
+<dialog id="drawDialog" class="sheet" aria-labelledby="h-draw">
+  <div class="dlg">
+    <div class="card-head"><h2 id="h-draw">Lines and drawings</h2><button type="button" class="icon-btn small" data-close aria-label="Close">×</button></div>
+    <label class="switch row"><input type="checkbox" id="dLines" checked><span>Show auto trend lines</span></label>
+    <p class="muted small" id="dLinesInfo">Lines join swing highs or lows. They’re drawn from 2 touches and count as valid from 3.</p>
+    <div class="tool-grid" role="group" aria-label="Drawing tools">
+      <button type="button" class="tool" data-tool="hline"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 12h18" stroke="currentColor" stroke-width="2"/></svg>Horizontal line</button>
+      <button type="button" class="tool" data-tool="vline"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3v18" stroke="currentColor" stroke-width="2"/></svg>Vertical line</button>
+      <button type="button" class="tool" data-tool="trend"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 19 20 5" stroke="currentColor" stroke-width="2"/></svg>Trend line</button>
+      <button type="button" class="tool" data-tool="rect"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Rectangle</button>
+    </div>
+    <div class="card-head sub"><h3>Your drawings</h3><button type="button" class="btn ghost small" id="dClear">Clear all</button></div>
+    <ul class="draw-list" id="dList"></ul>
+    <p class="muted small">Drag a drawing or its end points to move it.</p>
+  </div>
+</dialog>
+
+<dialog id="acctDialog" aria-labelledby="h-acct">
+  <form method="dialog" class="dlg">
+    <h2 id="h-acct">Accounts</h2>
+    <div class="acct-list" id="acctList" role="radiogroup" aria-labelledby="h-acct"></div>
+    <div class="real-row" id="realRow" hidden>
+      <label class="switch"><input type="checkbox" id="allowReal"><span>Allow real-money trades</span></label>
+      <p class="muted small">Stays off until you confirm, and turns off again when you switch accounts.</p>
+    </div>
+    <div class="dlg-actions">
+      <button type="button" class="btn ghost" id="logoutBtn">Disconnect</button>
+      <button value="close" class="btn">Done</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="realDialog" aria-labelledby="h-real">
+  <form method="dialog" class="dlg">
+    <h2 id="h-real">Trade with real money?</h2>
+    <p>Trades on <b id="realAcctName"></b> use real money. Every setup in TickLab costs something on average, shown as cost per $100. Losses can add up quickly, especially with martingale.</p>
+    <p class="muted small">You can switch this off any time. It resets when you change account.</p>
+    <div class="dlg-actions">
+      <button value="cancel" class="btn ghost">Keep blocked</button>
+      <button value="confirm" class="btn danger" id="realConfirm">Allow real-money trades</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

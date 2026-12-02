@@ -1,0 +1,17 @@
+{
+  "name": "ticklab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "node tests/serve.mjs",
+    "test": "node --test tests/strategies.test.js tests/trend.test.js",
+    "e2e": "playwright test --trace off",
+    "deploy": "wrangler pages deploy public --project-name ticklab",
+    "backtest": "node tools/backtest.mjs data && node tools/analyse.mjs data"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "https-proxy-agent": "^7.0.6",
+    "ws": "^8.18.0"
+  }
+}
