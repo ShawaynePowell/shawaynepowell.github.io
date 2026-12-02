@@ -570,3 +570,29 @@ body[data-page="manual"] { padding-bottom: calc(156px + env(safe-area-inset-bott
 .o-close { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--card-2); color: var(--text); font: 600 18px/1 var(--body); cursor: pointer; display: inline-grid; place-items: center; padding: 0; }
 .o-close:hover:not(:disabled) { background: var(--down); color: #2B0700; border-color: transparent; }
 .o-close:disabled { opacity: .35; cursor: not-allowed; }
+
+/* ---------- Manual session ---------- */
+.ss-meter { margin-top: 14px; }
+.ss-bar { position: relative; height: 10px; border-radius: 999px; background: var(--well); overflow: hidden; }
+.ss-fill { position: absolute; top: 0; bottom: 0; border-radius: 999px; transition: left .3s, width .3s; }
+.ss-fill.up { background: var(--up); } .ss-fill.down { background: var(--down); }
+.ss-zero { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text-2); }
+.ss-ends { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; font: 600 13px/1 var(--num); color: var(--muted); }
+.ss-ends b { font-size: 18px; color: var(--text); } .ss-ends b.pos, .ss-ends .pos { color: var(--up); } .ss-ends b.neg, .ss-ends .neg { color: var(--down); }
+.ss-btn { width: 100%; margin-top: 12px; min-height: 48px; }
+@media (prefers-reduced-motion: reduce) { .ss-fill { transition: none; } }
+
+/* ---------- Market fit ---------- */
+.fit-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.fit-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 12px; min-height: 48px; border-radius: 12px; border: 1px solid transparent; background: var(--well); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.fit-row.on { border-color: color-mix(in srgb, #B48CFF 60%, transparent); }
+.fit-name { display: flex; align-items: center; gap: 6px; min-width: 0; font: 600 14px/1.2 var(--num); white-space: nowrap; }
+.fit-num { display: grid; justify-items: end; gap: 2px; }
+.fit-num b { font: 700 15px/1 var(--num); } .fit-num b.pos { color: var(--up); } .fit-num b.neg { color: var(--down); }
+.fit-num small { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.fit-chip { font-style: normal; padding: 3px 7px; border-radius: 999px; background: var(--card-2); color: var(--text-2); font: 700 10px/1 var(--body); white-space: nowrap; }
+.fit-chip.pass { background: rgba(47, 208, 138, .15); color: var(--up); }
+.fit-chip.fail { background: rgba(255, 90, 95, .12); color: var(--down); }
+.fit-chip.use { background: #B48CFF; color: #1A0B33; }
+.str-row.off { opacity: .45; }
+@media (max-width: 420px) { .fit-row .fit-chip:not(.use) { display: none; } }

@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=8bd762cb9f';
-import { MARKETS, marketName } from './market.js?v=8bd762cb9f';
-import { Chart } from './chart.js?v=8bd762cb9f';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=8bd762cb9f';
-import { assess } from './engine.js?v=8bd762cb9f';
-import { pickBest } from './strength.js?v=8bd762cb9f';
+import * as S from './strategies.js?v=67655399e5';
+import { MARKETS, marketName } from './market.js?v=67655399e5';
+import { Chart } from './chart.js?v=67655399e5';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=67655399e5';
+import { assess } from './engine.js?v=67655399e5';
+import { pickBest } from './strength.js?v=67655399e5';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -138,12 +138,28 @@ export function initTrade(app) {
   // A tap is a trade you chose yourself, so it doesn't use the Trend Breaker limits (they live on that
   // page and were blocking taps you couldn't see the reason for). Deriv's balance check still applies.
   const manualRisk = (bot) => ({ ...autoRisk(bot), martingale: false, maxStake: 0, dailyLoss: 0, takeProfit: 0 });
+  /**
+   * In-app yes/no question. (Browser confirm() pop-ups are blocked or auto-cancelled in some
+   * browsers, including in-app ones, so the app asks with its own dialog.)
+   */
+  function ask(title, text, okLabel = 'OK') {
+    return new Promise((resolve) => {
+      const d = $('askDialog');
+      $('h-ask').textContent = title;
+      $('askText').textContent = text;
+      $('askOk').textContent = okLabel;
+      d.returnValue = '';
+      d.addEventListener('close', () => resolve(d.returnValue === 'ok'), { once: true });
+      d.showModal();
+    });
+  }
+  app.ask = ask;
   /** On a real account, ask before a tap that stakes more than a fifth of the balance. */
-  function bigTradeOk(bot) {
+  async function bigTradeOk(bot) {
     const bal = Number(app.balance);
     if (app.account?.account_type !== 'real' || !(bal > 0)) return true;
     const cost = bot.kind === 'hl' ? bot.stake * (bot.count || 1) : 2 * bot.target;
-    return cost <= bal * 0.2 || confirm(`This trade stakes about ${cost.toFixed(2)} of your ${bal.toFixed(2)} real balance. Place it?`);
+    return cost <= bal * 0.2 || ask('Place a big trade?', `This trade stakes about ${cost.toFixed(2)} of your ${bal.toFixed(2)} real balance.`, 'Place trade');
   }
 
   // ---------- pricing (Higher, Lower, both) ----------
@@ -202,6 +218,7 @@ export function initTrade(app) {
       note.className = 'action-note warn';
       note.innerHTML = 'You’re on a real account. <button type="button" class="btn ghost" data-allow-real>Allow real-money trades</button>';
     } else if (app.tradingStatus !== 'open') note.textContent = app.tradingStatus === 'reconnecting' ? 'Trading connection dropped. Reconnecting…' : 'Connecting to your account…';
+    else if (engine.running) note.textContent = `Session running: ${signed(engine.runPL || 0)} after ${engine.runTrades || 0} trade${engine.runTrades === 1 ? '' : 's'}.`;
     else if (st.autoOn) note.textContent = trendEng.busy ? 'Trend Breaker: trade open, waiting for the result.' : `Trend Breaker on: watching ${watchCount()}.`;
     else if (trendEng.stopReason && document.body.dataset.page === 'trend') { note.className = 'action-note warn'; note.textContent = trendEng.stopReason; }
     else note.textContent = `${acc.account_type === 'demo' ? 'Demo' : 'Real'} · ${marketName(market.symbol)} · ${durLabel()}`;
@@ -215,7 +232,7 @@ export function initTrade(app) {
   // Manual trades run on their own, so they never block (or get stopped by) auto-trade.
   async function place(dir) {
     const bot = tradeBot(dir);
-    if (!bigTradeOk(bot)) return;
+    if (!(await bigTradeOk(bot))) return;
     const btn = dir === 'lower' ? $('btnLower') : $('btnHigher');
     btn.disabled = true;
     setTimeout(renderChartBar, 600); // short guard against double taps
@@ -244,15 +261,21 @@ export function initTrade(app) {
   $('sThr').addEventListener('change', () => app.setPickThreshold($('sThr').value));
   app.pickThreshold = () => Number($('sThr').value) || 90;
   // strict: the short, medium and long windows must all point the same way
-  app.pickBest = (mode = 'with', strict = true) => pickBest(app.strengths(), app.pickThreshold(), mode, { requireAgree: strict });
+  // allowed: Set of symbols this bot may trade (from Market fit), or null for every market
+  app.pickBest = (mode = 'with', strict = true, allowed = null) => {
+    if (allowed && !allowed.size) return { ok: false, reason: 'No market passed the Market fit check. Waiting (or set Markets to “Best 3”).' };
+    const rows = app.strengths().filter((r) => !allowed || allowed.has(r.symbol));
+    return pickBest(rows, app.pickThreshold(), mode, { requireAgree: strict });
+  };
   function renderStrength() {
     if (!['manual', 'auto', 'trend'].includes(document.body.dataset.page)) return;
     const rows = app.strengths(), thr = app.pickThreshold();
-    const bestSym = rows.find((r) => r.ok && r.dir && r.score >= thr)?.symbol;
+    const allowed = document.body.dataset.page === 'auto' ? app.allowedFor?.('auto') : null;
+    const bestSym = rows.find((r) => r.ok && r.dir && r.score >= thr && (!allowed || allowed.has(r.symbol)))?.symbol;
     const shown = st.strAll ? rows : rows.slice(0, 5);
     $('strList').innerHTML = shown.map((r) => {
       const cur = r.symbol === market.symbol, up = r.dir === 'higher';
-      return `<li><button type="button" class="str-row${cur ? ' cur' : ''}${r.symbol === bestSym ? ' best' : ''}" data-sym="${r.symbol}" aria-pressed="${cur}" aria-label="${esc(marketName(r.symbol))}: ${r.ok ? `${r.score}% strength, ${up ? 'rising' : 'falling'}` : 'loading'}">
+      return `<li><button type="button" class="str-row${cur ? ' cur' : ''}${r.symbol === bestSym ? ' best' : ''}${allowed && !allowed.has(r.symbol) ? ' off' : ''}" data-sym="${r.symbol}" aria-pressed="${cur}" aria-label="${esc(marketName(r.symbol))}: ${r.ok ? `${r.score}% strength, ${up ? 'rising' : 'falling'}` : 'loading'}">
         <span class="str-name"><span class="str-txt">${esc(marketName(r.symbol).replace('Volatility', 'Vol'))}</span>${r.symbol === bestSym ? '<i class="str-tag">Pick</i>' : ''}</span>
         <span class="str-bar" aria-hidden="true"><span class="${r.ok ? (up ? 'up' : 'down') : ''}" style="width:${r.ok ? r.score : 0}%"></span><i style="left:${thr}%"></i></span>
         <span class="str-val ${r.ok ? (up ? 'up' : 'down') : ''}">${r.ok ? `${up ? '▲' : '▼'} ${r.score}%` : '…'}</span>
@@ -286,7 +309,7 @@ export function initTrade(app) {
       if (p.symbol !== market.symbol) await app.changeMarket(p.symbol, { stopBots: false });
       const base = tradeBot(p.dir, p.symbol);
       const bot = base.kind === 'hl' ? base : { kind: 'hl', dir: p.dir, symbol: p.symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')), stake: num('tStake', 1), count: 1 };
-      if (!bigTradeOk(bot)) return;
+      if (!(await bigTradeOk(bot))) return;
       engine.log(`Auto pick: ${marketName(p.symbol)} at ${p.score}% strength, buying ${p.dir === 'higher' ? 'Higher' : 'Lower'}.`);
       const run = engine.runBatch(bot, manualRisk(bot), { manual: true });
       st.pickBusy = false; renderPick(); // don't lock the button for the whole trade
@@ -299,6 +322,83 @@ export function initTrade(app) {
     }
   }
   $('btnPick').addEventListener('click', autoPick);
+
+  // ---------- Manual session: trade until the profit target or the amount at risk is reached ----------
+  const SS_KEY = 'ticklab.session';
+  try { const v = JSON.parse(localStorage.getItem(SS_KEY) || '{}'); ['ssRisk', 'ssTarget', 'ssDir', 'ssGap'].forEach((k) => { if (v[k] !== undefined) $(k).value = v[k]; }); } catch { /* storage off */ }
+  ['ssRisk', 'ssTarget', 'ssDir', 'ssGap'].forEach((k) => $(k).addEventListener('change', () => {
+    try { localStorage.setItem(SS_KEY, JSON.stringify(Object.fromEntries(['ssRisk', 'ssTarget', 'ssDir', 'ssGap'].map((x) => [x, $(x).value])))); } catch { /* storage off */ }
+    renderSession();
+  }));
+  const ssCfg = () => ({ risk: Math.max(0, num('ssRisk', 0)), target: Math.max(0, num('ssTarget', 0)), dir: $('ssDir').value, gap: Math.max(0, num('ssGap', 1)) });
+  function sessionBot() {
+    const c = ssCfg();
+    const single = (dir, symbol) => ({ kind: 'hl', dir, symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')), stake: num('tStake', 1), count: 1 });
+    return {
+      kind: 'scan', hold: c.dir === 'auto' ? 2 : 1, nameOf: marketName,
+      pick: () => (c.dir === 'auto' ? app.pickBest('with') : { ok: true, symbol: market.symbol, dir: c.dir, score: 0, fixed: true }),
+      onWait: (p) => { st.ssWait = p; },
+      describe: (p) => (p.fixed ? `Session: buying ${p.dir === 'higher' ? 'Higher' : 'Lower'} on ${marketName(p.symbol)}.` : `Session: ${marketName(p.symbol)} at ${p.score}% strength, buying ${p.dir === 'higher' ? 'Higher' : 'Lower'}.`),
+      botFor: async (p) => {
+        if (p.symbol !== market.symbol) await app.changeMarket(p.symbol, { stopBots: false });
+        return single(p.dir, p.symbol);
+      },
+    };
+  }
+  function startSession() {
+    if (engine.running) { engine.stop('Session stopped. Open trades still settle.'); return; }
+    const other = app.runningBot();
+    if (other) { toast('error', 'Another bot is running. One bot runs at a time.'); return; }
+    const c = ssCfg(), stake = num('tStake', 1);
+    if (!(c.risk > 0) || !(c.target > 0)) { toast('error', 'Set an amount at risk and a profit target.'); return; }
+    if (stake > c.risk) { toast('error', `The stake (${stake.toFixed(2)}) is more than the amount at risk (${c.risk.toFixed(2)}). Lower the stake in the Trade card.`); return; }
+    engine.stopReason = '';
+    engine.log(`Session started: stake ${stake.toFixed(2)}, stop at +${c.target.toFixed(2)} or −${c.risk.toFixed(2)}.`);
+    toast('info', `Session started. Stops at +${c.target.toFixed(2)} or −${c.risk.toFixed(2)}.`);
+    const bot = sessionBot();
+    engine.start(bot, { ...manualRisk(bot), takeProfit: c.target, maxLoss: c.risk, pauseMs: c.gap * 1000 }, { auto: true }).finally(() => {
+      const r = engine.stopReason;
+      if (r) toast(/Profit target/.test(r) ? 'won' : /Max loss|only .* left/.test(r) ? 'lost' : 'info', esc(r));
+      renderSession(); renderChartBar(); app.renderBots?.();
+    });
+    renderSession(); renderChartBar(); app.renderBots?.();
+  }
+  $('ssBtn').addEventListener('click', startSession);
+  function renderSession() {
+    const c = ssCfg(), on = engine.running, pl = engine.runPL || 0, n = engine.runTrades || 0;
+    const pill = $('ssState');
+    pill.textContent = on ? 'Running' : 'Off'; pill.className = 'pill' + (on ? ' on' : '');
+    const btn = $('ssBtn');
+    btn.textContent = on ? 'Stop session' : 'Start session';
+    btn.classList.toggle('stop', on); btn.classList.toggle('primary', !on);
+    const other = app.runningBot();
+    btn.disabled = !on && (!app.account || app.tradingStatus !== 'open' || (app.account.account_type === 'real' && !app.allowReal) || (other && other !== 'manual'));
+    // meter: −risk ... 0 ... +target
+    const span = (c.risk + c.target) || 1, zero = (c.risk / span) * 100;
+    const at = Math.min(100, Math.max(0, ((pl + c.risk) / span) * 100));
+    const showRun = on || n > 0;
+    $('ssMeter').innerHTML = `<div class="ss-bar"><span class="ss-fill ${pl >= 0 ? 'up' : 'down'}" style="left:${Math.min(zero, at)}%;width:${Math.abs(at - zero)}%"></span><i class="ss-zero" style="left:${zero}%"></i></div>
+      <div class="ss-ends"><span class="neg">−${c.risk.toFixed(2)}</span><b class="${pl > 0 ? 'pos' : pl < 0 ? 'neg' : ''}">${showRun ? signed(pl) : '0.00'}</b><span class="pos">+${c.target.toFixed(2)}</span></div>`;
+    const stake = num('tStake', 1);
+    const note = $('ssNote');
+    note.className = 'odds-line';
+    if (on) {
+      const w = st.ssWait;
+      note.innerHTML = `${n} trade${n === 1 ? '' : 's'} so far. ${engine.busy ? 'Trade open…' : c.dir === 'auto' ? (w && !w.ok ? esc(w.reason) : 'Picking the next trade…') : 'Placing the next trade…'}`;
+    } else if (engine.stopReason && n > 0) {
+      note.className = 'odds-line' + (/Profit target/.test(engine.stopReason) ? '' : ' refuse');
+      note.textContent = engine.stopReason;
+    } else if (stake > c.risk) {
+      note.className = 'odds-line refuse';
+      note.textContent = `The stake (${stake.toFixed(2)}) is more than the amount at risk. Lower the stake above.`;
+    } else {
+      const winNet = st.quotes?.hi?.ok ? stake * (st.quotes.hi.R - 1) : stake * 0.95;
+      note.innerHTML = `At <b>${stake.toFixed(2)}</b> a trade, a win adds about <b>+${winNet.toFixed(2)}</b>. Reaching +${c.target.toFixed(2)} takes about <b>${Math.max(1, Math.ceil(c.target / winNet))}</b> more wins than losses; ${Math.floor(c.risk / stake)} more losses than wins ends it at −${c.risk.toFixed(2)}. Each trade wins about half the time, so either end can come first.`;
+    }
+  }
+  app.renderSession = renderSession;
+  ['tStake'].forEach((id) => $(id).addEventListener('input', renderSession));
+  setInterval(() => { if (document.body.dataset.page === 'manual') renderSession(); }, 1000);
 
   // ---------- auto ----------
   const watchSymbols = () => ($('aWatch').checked ? MARKETS.map((m) => m.symbol) : [market.symbol]);
@@ -424,11 +524,13 @@ export function initTrade(app) {
     const botOf = new Map(app.txs.map((t) => [t.contractId, t.bot]));
     [...st.open.values()].filter((p) => p.is_valid_to_sell === 1 && (page === 'manual' || botOf.get(p.contract_id) === page || botOf.get(p.contract_id) === 'manual')).forEach((p) => closeTrade(p.contract_id));
   });
-  $('clearTrades').addEventListener('click', () => {
+  $('clearTrades').addEventListener('click', async () => {
     const pg = document.body.dataset.page;
     const all = pg === 'manual' || pg === 'board';
     const name = BOT_NAMES[pg] || 'this bot';
-    if (!confirm(all ? 'Clear every settled trade from every bot? Open trades stay. This can’t be undone.' : `Clear ${name}’s settled trades? Open trades stay. This can’t be undone.`)) return;
+    const ok = await ask(all ? 'Clear all trade history?' : `Clear ${name} history?`,
+      `${all ? 'Every bot’s settled trades' : `${name}’s settled trades`} will be removed from this device. Open trades stay. This can’t be undone.`, 'Clear');
+    if (!ok) return;
     app.clearHistory(all ? null : pg);
     toast('info', all ? 'Trade history cleared.' : `${esc(name)} history cleared.`);
   });
@@ -527,5 +629,6 @@ export function initTrade(app) {
   renderTrades();
   renderChartBar();
   renderAuto();
+  renderSession();
   return { refreshChart, renderChartBar, priceNow, setInterval: setInterval_, startTrend, trendReady, trendOn: () => !!st.autoOn };
 }

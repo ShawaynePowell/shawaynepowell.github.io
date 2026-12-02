@@ -1,6 +1,6 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=8bd762cb9f';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=8bd762cb9f';
+import * as S from './strategies.js?v=67655399e5';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=67655399e5';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -202,6 +202,8 @@ export class Engine {
     this.journal = journal || [];
     this.m = { step: 0, lossSoFar: 0 };
     this.sessionPL = 0;
+    this.runPL = 0; // profit or loss since the current run started
+    this.runTrades = 0;
     this.running = false;
     this.busy = false;
     this.batchNo = 0;
@@ -359,7 +361,7 @@ export class Engine {
     if (!plan.ok) throw new Error(plan.reason);
     const acc = this.getAccount();
     const reason = S.riskCheck({
-      batchCost: plan.cost, risk, sessionPL: this.sessionPL, todayPL: this.todayPL,
+      batchCost: plan.cost, risk, sessionPL: this.running ? this.runPL : 0, todayPL: this.todayPL,
       balance: this.getBalance(), isReal: acc?.account_type === 'real', allowReal: this.isRealAllowed(),
     });
     if (reason) { const e = new Error(reason); e.risk = true; throw e; }
@@ -409,6 +411,7 @@ export class Engine {
 
     const net = S.round2(bought.reduce((s, t) => s + (t.status === 'won' || t.status === 'lost' ? t.profit : 0), 0));
     this.sessionPL = S.round2(this.sessionPL + net);
+    if (this.running) { this.runPL = S.round2(this.runPL + net); this.runTrades += bought.length; }
     this.addToday(net);
     if (!manual) this.m = S.nextMartingale(this.m, net, risk); // manual trades never touch auto's martingale
     this.log(`Batch ${batch} ${net >= 0 ? 'won' : 'lost'} ${S.fmtMoney(Math.abs(net))}.`, net >= 0 ? 'win' : 'loss');
@@ -511,6 +514,7 @@ export class Engine {
     if (this.running || this.busy) return;
     this.running = true;
     this.stopReason = '';
+    this.runPL = 0; this.runTrades = 0;
     this.onChange?.();
     try {
       do {
@@ -534,7 +538,7 @@ export class Engine {
           const pick = await this.waitForPick(bot);
           if (!pick) break;
           batchBot = await bot.botFor(pick);
-          this.log(`${bot.nameOf?.(pick.symbol) || pick.symbol} strength ${pick.score}%. Trading ${pick.dir === 'higher' ? 'Higher' : 'Lower'}.`);
+          this.log(bot.describe?.(pick) || `${bot.nameOf?.(pick.symbol) || pick.symbol} strength ${pick.score}%. Trading ${pick.dir === 'higher' ? 'Higher' : 'Lower'}.`);
         }
         this.busy = true; this.onChange?.();
         const r = await this.runBatch(batchBot, risk);
@@ -542,6 +546,14 @@ export class Engine {
         if (r.busted) {
           this.log(`Every step lost: ${S.fmtMoney(r.lostSequence)} over ${risk.maxSteps + 1} batches.`, 'loss');
           if (risk.stopOnBust) { this.stopReason = `Every step lost (${S.fmtMoney(r.lostSequence)}). Stopped so you can decide what to do next.`; break; }
+        }
+        if (risk.takeProfit > 0 && this.runPL >= risk.takeProfit - 1e-9) {
+          this.stopReason = `Profit target reached: up ${S.fmtMoney(this.runPL)} after ${this.runTrades} trade${this.runTrades === 1 ? '' : 's'}.`;
+          this.log(this.stopReason, 'win'); break;
+        }
+        if (risk.maxLoss > 0 && this.runPL <= -risk.maxLoss + 1e-9) {
+          this.stopReason = `Max loss reached: down ${S.fmtMoney(-this.runPL)} after ${this.runTrades} trade${this.runTrades === 1 ? '' : 's'}.`;
+          this.log(this.stopReason, 'loss'); break;
         }
         if (!auto || !this.running) break;
         const pause = Math.max(0, Number(risk.pauseMs) || 0);

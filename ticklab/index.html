@@ -18,8 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=8bd762cb9f">
-<script type="module" src="js/app.js?v=8bd762cb9f"></script>
+<link rel="stylesheet" href="styles.css?v=67655399e5">
+<script type="module" src="js/app.js?v=67655399e5"></script>
 </head>
 <body data-tab="chart" data-page="manual">
 <a class="skip" href="#main">Skip to trading</a>
@@ -58,7 +58,7 @@
   <section class="card bothead" id="botHead" aria-live="polite"></section>
 
   <div class="view" id="view-chart">
-    <section class="card chart-card" aria-labelledby="h-chart" data-pages="manual trend scalp">
+    <section class="card chart-card" aria-labelledby="h-chart" data-pages="manual auto trend scalp">
       <div class="chart-head">
         <div class="quote">
           <h2 id="h-chart" class="sr-only">Live chart</h2>
@@ -127,6 +127,21 @@
       </details>
     </section>
 
+    <section class="card session-card" id="sessionCard" aria-labelledby="h-session" data-pages="manual">
+      <div class="card-head"><h2 id="h-session">Run a session</h2><span class="pill" id="ssState">Off</span></div>
+      <p class="muted small">Keeps trading at the stake and duration above until you hit the profit target or lose the amount at risk. Then it stops on its own.</p>
+      <div class="fields two">
+        <div class="field"><label for="ssRisk">Amount at risk (stop loss)</label><input id="ssRisk" type="number" inputmode="decimal" min="0.35" step="1" value="50"></div>
+        <div class="field"><label for="ssTarget">Profit target</label><input id="ssTarget" type="number" inputmode="decimal" min="0.1" step="1" value="20"></div>
+        <div class="field"><label for="ssDir">Direction</label>
+          <select id="ssDir"><option value="auto">Follow Auto pick (strongest market)</option><option value="higher">Always Higher</option><option value="lower">Always Lower</option></select></div>
+        <div class="field"><label for="ssGap">Wait between trades, s</label><input id="ssGap" type="number" inputmode="decimal" min="0" step="1" value="1"></div>
+      </div>
+      <div class="ss-meter" id="ssMeter" aria-live="polite"></div>
+      <p class="odds-line" id="ssNote"></p>
+      <button type="button" class="btn primary ss-btn" id="ssBtn" disabled>Start session</button>
+    </section>
+
     <section class="card auto-card" aria-labelledby="h-auto" data-pages="trend">
       <div class="card-head">
         <h2 id="h-auto">Auto-trade</h2>
@@ -157,6 +172,7 @@
     </section>
 
     <section class="card botcard" id="botCardChart" data-pages="scalp auto" aria-label="Bot settings"></section>
+    <section class="card fit-card" id="fitCard" data-pages="scalp auto" aria-labelledby="h-fit" aria-live="polite"></section>
   </div>
 
   <div class="view" id="view-digits" hidden>
@@ -478,6 +494,17 @@
     <div class="dlg-actions">
       <button type="button" class="btn ghost" id="logoutBtn">Disconnect</button>
       <button value="close" class="btn">Done</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="askDialog" aria-labelledby="h-ask">
+  <form method="dialog" class="dlg">
+    <h2 id="h-ask"></h2>
+    <p id="askText"></p>
+    <div class="dlg-actions">
+      <button value="cancel" class="btn ghost" id="askCancel">Cancel</button>
+      <button value="ok" class="btn danger" id="askOk">OK</button>
     </div>
   </form>
 </dialog>

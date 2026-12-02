@@ -1,8 +1,10 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=8bd762cb9f';
-import { marketName } from './market.js?v=8bd762cb9f';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=8bd762cb9f';
-import { triggerMatches, hybridCheck } from './strategies.js?v=8bd762cb9f';
+import * as S from './strategies.js?v=67655399e5';
+import { marketName } from './market.js?v=67655399e5';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=67655399e5';
+import { triggerMatches, hybridCheck } from './strategies.js?v=67655399e5';
+import { MARKETS } from './market.js?v=67655399e5';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=67655399e5';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,7 +45,8 @@ const digits = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => [String(a +
 const noBarrier = (c) => c.contract === 'DIGITEVEN' || c.contract === 'DIGITODD';
 const RISK = (two) => [
   { id: 'dailyLoss', label: 'Stop if down today by', type: 'number', value: 20, min: 0, step: 1, adv: true },
-  { id: 'takeProfit', label: 'Stop when up by', type: 'number', value: 20, min: 0, step: 1, adv: true },
+  { id: 'takeProfit', label: 'Profit target (this run)', type: 'number', value: 20, min: 0, step: 1, adv: true },
+  { id: 'maxLoss', label: 'Stop after losing (this run)', type: 'number', value: 20, min: 0, step: 1, adv: true },
   { id: 'maxStake', label: 'Max stake per trade', type: 'number', value: 50, min: 0, step: 1, adv: true },
   { id: 'pause', label: 'Wait between trades, s', type: 'number', value: 1, min: 0, step: 0.5, adv: true },
   { id: 'martingale', label: 'Martingale: raise the stake after a loss', type: 'switch', value: false, adv: true },
@@ -60,6 +63,7 @@ const SCHEMA = {
     { id: 'hold', label: 'Signal must hold for', type: 'select', value: '3', options: [['1', '1 second'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']] },
     { id: 'mode', label: 'Trade', type: 'select', value: 'with', options: [['with', 'With the drift'], ['against', 'Against the drift']] },
     { id: 'dur', label: 'Trade length', type: 'select', value: '5t', options: DURS },
+    { id: 'markets', label: 'Markets to trade', type: 'select', value: 'best3', options: [['best3', 'Best 3 in Market fit'], ['fit', 'Only Market fit passes'], ['all', 'All markets']] },
     { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
     ...RISK(false),
   ],
@@ -104,7 +108,7 @@ const SCHEMA = {
 
 export function initBots(app) {
   const { market, pricer } = app;
-  const st = { page: 'manual', cfg: {}, odds: {}, oddsSeq: 0 };
+  const st = { page: 'manual', cfg: {}, odds: {}, oddsSeq: 0, fit: {} };
 
   // ---------- config persistence ----------
   for (const id of Object.keys(SCHEMA)) {
@@ -124,7 +128,11 @@ export function initBots(app) {
       const stake = +c.stake;
       return {
         kind: 'scan', stake, duration, unit, mode: c.mode, nameOf: marketName, hold: Math.max(1, +c.hold || 3),
-        pick: () => app.pickBest(c.mode),
+        pick: () => {
+          const f = st.fit.auto;
+          if (c.markets !== 'all' && !f?.ready) return { ok: false, reason: 'Checking which markets fit Auto Trade…' };
+          return app.pickBest(c.mode, true, c.markets === 'all' ? null : f.allowed);
+        },
         onWait: (p) => { st.autoWait = p; },
         botFor: async (p) => {
           if (p.symbol !== market.symbol) {
@@ -149,7 +157,7 @@ export function initBots(app) {
     const c = st.cfg[id];
     return {
       martingale: !!c.martingale, maxSteps: Math.max(1, Math.round(+c.steps || 1)), multiplier: Math.max(1, +c.mult || 2), extra: Math.max(0, +c.extra || 0),
-      maxStake: Math.max(0, +c.maxStake || 0), dailyLoss: Math.max(0, +c.dailyLoss || 0), takeProfit: Math.max(0, +c.takeProfit || 0),
+      maxStake: Math.max(0, +c.maxStake || 0), dailyLoss: Math.max(0, +c.dailyLoss || 0), takeProfit: Math.max(0, +c.takeProfit || 0), maxLoss: Math.max(0, +c.maxLoss || 0),
       pauseMs: Math.max(0, +c.pause || 0) * 1000, stopOnBust: true,
     };
   }
@@ -197,7 +205,7 @@ export function initBots(app) {
     $('botBar').hidden = b.bar !== 'bot';
     $('actionbar').hidden = b.bar !== 'lab';
     $('botHead').hidden = b.id === 'board';
-    app.setScan?.(['manual', 'auto', 'trend'].includes(b.id)); // the strength card lives on these pages
+    app.setScan?.(['manual', 'auto', 'trend', 'scalp'].includes(b.id)); // scalp: Market fit needs every market's ticks // the strength card lives on these pages
     if (b.id === 'scalp') app.trade?.setInterval(0); // the scalper lives on the 1-tick chart
     if (b.page === 'chart') { app.chart?.render(); app.trade?.priceNow(); }
     if (b.id === 'lab') app.onDigitsShown?.();
@@ -251,6 +259,7 @@ export function initBots(app) {
     const affectsLayout = SCHEMA[id].some((x) => x.show) && e.type === 'change';
     if (affectsLayout) { renderCard(); document.getElementById(`cfg-${id}-${f.id}`)?.focus(); }
     renderStage();
+    renderBotBar();
     priceSoon();
   }
   ['botCardChart', 'botCardDigits'].forEach((h) => { $(h).addEventListener('input', onCfgInput); $(h).addEventListener('change', onCfgInput); });
@@ -297,7 +306,8 @@ export function initBots(app) {
     const id = st.page, box = $('botLive');
     if (!box || !market.quotes.length) return;
     if (id === 'auto') {
-      const p = app.pickBest(st.cfg.auto.mode);
+      const fa = st.fit.auto, mk = st.cfg.auto.markets;
+      const p = mk !== 'all' && !fa?.ready ? { ok: false, reason: 'Checking which markets fit Auto Trade…' } : app.pickBest(st.cfg.auto.mode, true, mk === 'all' ? null : fa.allowed);
       const b = p.best, w = app.engines.auto.running ? st.autoWait : null;
       const hold = Math.max(1, +st.cfg.auto.hold || 3);
       const status = p.ok
@@ -397,6 +407,84 @@ export function initBots(app) {
     if (type === 'history') { priceSoon(); renderStage(); }
   });
 
+  // ---------- Market fit: replay each bot's rules on every market's recent ticks ----------
+  const FIT_TICKS = 3000;
+  const fitKey = (id) => {
+    const c = st.cfg[id];
+    const R = st.odds[id]?.ok ? st.odds[id].R : 1.95;
+    return id === 'auto' ? JSON.stringify([app.pickThreshold(), c.hold, c.mode, c.dur, c.markets, R.toFixed(3)]) : JSON.stringify([c.run, c.mode, c.ticks, R.toFixed(3)]);
+  };
+  const quotesOf = (sym) => (sym === market.symbol ? market : app.hub.markets.get(sym));
+  let fitBusy = false;
+  async function computeFit(id) {
+    if (fitBusy || (id !== 'auto' && id !== 'scalp')) return;
+    fitBusy = true;
+    try {
+      const key = fitKey(id), c = st.cfg[id];
+      const R = st.odds[id]?.ok ? st.odds[id].R : 1.95;
+      const rows = [];
+      for (const { symbol } of MARKETS) {
+        const m = quotesOf(symbol);
+        if (!m || m.quotes.length < 600) { rows.push({ symbol, loading: true, n: 0 }); continue; }
+        const q = m.quotes.slice(-FIT_TICKS), e = m.epochs.slice(-FIT_TICKS);
+        let trades;
+        if (id === 'auto') {
+          const [duration, unit] = parseDur(c.dur);
+          trades = replayStrength(q, e, { level: app.pickThreshold(), mode: c.mode, duration, unit, hold: Math.max(1, Math.round((+c.hold || 1) / Math.max(1, (e.at(-1) - e[0]) / e.length))) });
+        } else {
+          trades = replayRun(q, e, { run: +c.run, mode: c.mode, duration: +c.ticks, unit: 't' });
+        }
+        rows.push({ symbol, ticks: q.length, ...scoreFit(trades, R, Math.floor(q.length / 2), id === 'auto' ? 12 : 30) });
+        await new Promise((r) => setTimeout(r, 0)); // keep the page responsive between markets
+      }
+      const ready = rows.filter((r) => !r.loading).length >= Math.min(10, MARKETS.length);
+      rows.sort((a, b) => Number(!!a.loading) - Number(!!b.loading) || (b.winRate ?? -1) - (a.winRate ?? -1) || b.n - a.n);
+      const how = id === 'auto' ? c.markets : 'best3';
+      const allowed = chooseMarkets(rows.filter((r) => !r.loading), how, id === 'auto' ? 12 : 30);
+      st.fit[id] = { rows, allowed, ready, key, at: Date.now(), R };
+    } finally { fitBusy = false; }
+    if (st.page === id) renderFit();
+    app.renderStrength?.();
+  }
+  app.allowedFor = (id) => (st.cfg[id]?.markets === 'all' ? null : st.fit[id]?.ready ? st.fit[id].allowed : null);
+  function renderFit() {
+    const id = st.page, box = $('fitCard');
+    if (id !== 'auto' && id !== 'scalp') return;
+    const f = st.fit[id], c = st.cfg[id];
+    const name = id === 'auto' ? 'Auto Trade' : 'Tick Scalper';
+    if (!f) { box.innerHTML = `<div class="card-head"><h2 id="h-fit">Market fit</h2></div><p class="muted small">Loading every market’s recent ticks…</p>`; return; }
+    const pct = (v) => (v === null || v === undefined ? '–' : `${Math.round(v * 100)}%`);
+    const be = 1 / f.R;
+    const allowed = id === 'auto' ? (c.markets === 'all' ? null : f.allowed) : f.allowed;
+    const rule = id === 'auto' ? `strength ${app.pickThreshold()}%+ with all windows agreeing, ${c.mode === 'with' ? 'with' : 'against'} the drift, ${DURS.find((d) => d[0] === c.dur)?.[1] || c.dur}` : `${c.run} tick${+c.run > 1 ? 's' : ''} in a row, ${c.mode === 'with' ? 'with' : 'against'} the run, ${c.ticks} tick${+c.ticks > 1 ? 's' : ''}`;
+    box.innerHTML = `
+      <div class="card-head"><h2 id="h-fit">Market fit for ${name}</h2><button type="button" class="btn ghost small" id="fitRun">Re-check</button></div>
+      <p class="muted small">Replays this bot’s exact rules (${esc(rule)}) on each market’s last ~${FIT_TICKS} ticks. A market <b>passes</b> only if it beat break-even (${pct(be)}) in both the earlier and the later half.${id === 'auto' ? ` ${c.markets === 'all' ? 'Trading every market.' : c.markets === 'fit' ? 'Trading only markets that pass.' : 'Trading the 3 best.'}` : ' Tap a market to put it on the chart: the scalper trades the chart’s market.'}</p>
+      <ol class="fit-list">${f.rows.map((r) => {
+        const on = allowed ? allowed.has(r.symbol) : id === 'auto';
+        const chip = r.loading ? '<i class="fit-chip">Loading</i>' : r.fits ? '<i class="fit-chip pass">Passes</i>' : r.n < (id === 'auto' ? 12 : 30) ? '<i class="fit-chip">Few signals</i>' : '<i class="fit-chip fail">Below break-even</i>';
+        const tag = id === 'auto' ? (on ? '<i class="fit-chip use">Trading</i>' : '') : r.symbol === market.symbol ? '<i class="fit-chip use">On chart</i>' : '';
+        const cls = r.loading ? '' : r.winRate >= be ? 'pos' : 'neg';
+        return `<li><button type="button" class="fit-row${on && id === 'auto' ? ' on' : ''}" data-fit-sym="${r.symbol}" ${id === 'auto' ? 'tabindex="-1"' : ''}>
+          <span class="fit-name">${esc(marketName(r.symbol).replace('Volatility', 'Vol'))}${tag}</span>
+          <span class="fit-num"><b class="${cls}">${r.loading ? '…' : pct(r.winRate)}</b><small>${r.loading ? '' : `${r.n} trades · ${pct(r.earlyRate)} → ${pct(r.lateRate)}`}</small></span>
+          ${chip}
+        </button></li>`;
+      }).join('')}</ol>
+      <p class="fine">Win rates near ${pct(be)} are what a coin flip gives after Deriv’s cut. These indices are random by design, so a market that fit recently isn’t more likely to keep fitting; this check mainly keeps the bot off markets that did clearly worse under its rules.</p>`;
+  }
+  $('fitCard').addEventListener('click', (e) => {
+    if (e.target.id === 'fitRun') { st.fit[st.page] = null; renderFit(); computeFit(st.page); return; }
+    const r = e.target.closest('[data-fit-sym]');
+    if (r && st.page === 'scalp' && r.dataset.fitSym !== market.symbol) { app.changeMarket(r.dataset.fitSym); setTimeout(renderFit, 50); }
+  });
+  setInterval(() => {
+    const id = st.page;
+    if (document.hidden || (id !== 'auto' && id !== 'scalp')) return;
+    const f = st.fit[id];
+    if (!f || f.key !== fitKey(id) || !f.ready || Date.now() - f.at > 30_000) computeFit(id);
+  }, 2000);
+
   // ---------- bot header ----------
   function renderHead() {
     const b = botById(st.page); if (!b || b.id === 'board') return;
@@ -416,6 +504,23 @@ export function initBots(app) {
       ${tr && n >= 1 ? `<p class="bh-verdict">${esc(tr.verdict)}</p>` : ''}`;
   }
 
+  /** A stake that the bot's own limits would refuse, caught before Start instead of at the first trade. */
+  function limitProblem(id) {
+    const c = st.cfg[id];
+    if (!c || c.stake === undefined) return null;
+    const cost = (+c.stake || 0) * (id === 'bulk' ? Math.max(1, Math.round(+c.count || 1)) : 1);
+    const where = ' Change it under “Limits and martingale” below, or lower the stake.';
+    if (+c.maxStake > 0 && cost > +c.maxStake) return `Each trade stakes ${cost.toFixed(2)}, above “Max stake per trade” (${(+c.maxStake).toFixed(2)}).${where}`;
+    if (+c.maxLoss > 0 && cost > +c.maxLoss) return `Each trade stakes ${cost.toFixed(2)}, above “Stop after losing (this run)” (${(+c.maxLoss).toFixed(2)}).${where}`;
+    if (+c.dailyLoss > 0) {
+      const left = +c.dailyLoss + Math.min(0, app.engines[id].todayPL);
+      if (cost > left + 1e-9) return left <= 0
+        ? `You’re down ${Math.abs(app.engines[id].todayPL).toFixed(2)} today, at “Stop if down today by” (${(+c.dailyLoss).toFixed(2)}).${where.replace(', or lower the stake', '')}`
+        : `Each trade stakes ${cost.toFixed(2)}, but only ${left.toFixed(2)} is left before “Stop if down today by” (${(+c.dailyLoss).toFixed(2)}).${where}`;
+    }
+    return null;
+  }
+
   // ---------- run bar for generic bots ----------
   function renderBotBar() {
     const id = st.page; if (!SCHEMA[id] && id !== 'trend') return;
@@ -431,6 +536,7 @@ export function initBots(app) {
     else if (eng.running) note.textContent = eng.busy ? 'Trade open. Waiting for the result…' : id === 'scalp' ? 'Watching ticks for the next run…' : id === 'auto' ? `Scanning markets for ${app.pickThreshold()}%+ strength…` : id === 'speed' ? 'Waiting for a tick that matches the trigger…' : id === 'trend' ? 'Watching for a candle to close through a line…' : 'Running…';
     else if (id === 'trend' && !a.ok) note.textContent = 'Pricing… set your stake and duration in the Trade card.';
     else if (other && other !== id) { note.className = 'action-note warn'; note.textContent = `${botById(other).name} is running. One bot runs at a time.`; can = false; }
+    else if (limitProblem(id)) { note.className = 'action-note warn'; note.textContent = limitProblem(id); can = false; }
     else if (eng.stopReason) { note.className = 'action-note warn'; note.textContent = eng.stopReason; }
     else note.textContent = `${acc.account_type === 'demo' ? 'Demo' : 'Real'} · ${marketName(market.symbol)}`;
     start.textContent = eng.running ? 'Stop bot' : 'Start bot';
@@ -490,12 +596,15 @@ export function initBots(app) {
   }
   $('board').addEventListener('click', (e) => {
     const g = e.target.closest('[data-goto]'); if (g) { setPage(g.dataset.goto); return; }
-    if (e.target.id === 'clearHist') app.clearHistory();
+    if (e.target.id === 'clearHist') {
+      app.ask('Clear all trade history?', 'Every bot’s settled trades will be removed from this device. Open trades stay. This can’t be undone.', 'Clear')
+        .then((ok) => ok && app.clearHistory());
+    }
   });
 
   // ---------- render all ----------
-  function renderAll() { renderBar(); renderHead(); renderBotBar(); renderBoard(); if (SCHEMA[st.page]) renderCard(); renderStage(); app.renderTradesList?.(); }
-  app.renderBots = () => { renderBar(); renderHead(); renderBotBar(); renderBoard(); renderStage(); app.renderTradesList?.(); };
+  function renderAll() { renderBar(); renderHead(); renderBotBar(); renderBoard(); if (SCHEMA[st.page]) renderCard(); renderStage(); renderFit(); app.renderTradesList?.(); }
+  app.renderBots = () => { app.renderSession?.(); renderBar(); renderHead(); renderBotBar(); renderBoard(); renderStage(); app.renderTradesList?.(); };
   const prevAccount = app.renderAccount;
   app.renderAccount = () => { prevAccount?.(); renderBotBar(); };
 

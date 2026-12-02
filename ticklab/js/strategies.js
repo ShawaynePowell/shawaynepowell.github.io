@@ -258,6 +258,7 @@ export function oneIn(p) {
  * Risk check before a batch. Returns a reason string to stop, or null to go ahead.
  */
 export function riskCheck({ batchCost, risk, sessionPL, todayPL, balance, isReal, allowReal }) {
+  // sessionPL is this run's profit or loss (it resets each time a bot or session starts)
   if (isReal && !allowReal) {
     return 'Real-money trades are off. Switch on “Allow real-money trades” to place them.';
   }
@@ -271,7 +272,14 @@ export function riskCheck({ batchCost, risk, sessionPL, todayPL, balance, isReal
     return `Stopped: losing this batch (${batchCost.toFixed(2)}) would take you past your daily loss limit.`;
   }
   if (risk.takeProfit > 0 && sessionPL >= risk.takeProfit - 1e-9) {
-    return `Stopped: you are up ${sessionPL.toFixed(2)}, which reached your take-profit.`;
+    return `Profit target reached: up ${sessionPL.toFixed(2)} this run.`;
+  }
+  if (risk.maxLoss > 0 && sessionPL <= -risk.maxLoss + 1e-9) {
+    return `Max loss reached: down ${Math.abs(sessionPL).toFixed(2)} this run.`;
+  }
+  if (risk.maxLoss > 0 && -sessionPL + batchCost > risk.maxLoss + 1e-9) {
+    const left = round2(risk.maxLoss + sessionPL);
+    return `Stopped: only ${left.toFixed(2)} of your ${risk.maxLoss.toFixed(2)} max loss is left, less than the next stake of ${batchCost.toFixed(2)}.`;
   }
   if (balance !== null && balance !== undefined && batchCost > balance + 1e-9) {
     return `This batch costs ${batchCost.toFixed(2)} but the balance is ${Number(balance).toFixed(2)}.`;
