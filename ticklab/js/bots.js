@@ -1,10 +1,10 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=67655399e5';
-import { marketName } from './market.js?v=67655399e5';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=67655399e5';
-import { triggerMatches, hybridCheck } from './strategies.js?v=67655399e5';
-import { MARKETS } from './market.js?v=67655399e5';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=67655399e5';
+import * as S from './strategies.js?v=adfa1738eb';
+import { marketName } from './market.js?v=adfa1738eb';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=adfa1738eb';
+import { triggerMatches, hybridCheck } from './strategies.js?v=adfa1738eb';
+import { MARKETS } from './market.js?v=adfa1738eb';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=adfa1738eb';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -63,14 +63,14 @@ const SCHEMA = {
     { id: 'hold', label: 'Signal must hold for', type: 'select', value: '3', options: [['1', '1 second'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']] },
     { id: 'mode', label: 'Trade', type: 'select', value: 'with', options: [['with', 'With the drift'], ['against', 'Against the drift']] },
     { id: 'dur', label: 'Trade length', type: 'select', value: '5t', options: DURS },
-    { id: 'markets', label: 'Markets to trade', type: 'select', value: 'best3', options: [['best3', 'Best 3 in Market fit'], ['fit', 'Only Market fit passes'], ['all', 'All markets']] },
+    { id: 'markets', label: 'Markets to trade', type: 'select', value: 'all', options: [['best3', 'Best 3 in Market fit'], ['fit', 'Only Market fit passes'], ['all', 'All markets']] },
     { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
     ...RISK(false),
   ],
   scalp: [
-    { id: 'run', label: 'Ticks in a row', type: 'select', value: '3', options: digits(1, 6) },
+    { id: 'run', label: 'Ticks in a row', type: 'select', value: '4', options: digits(1, 6) },
     { id: 'mode', label: 'Then buy', type: 'select', value: 'with', options: [['with', 'With the run'], ['against', 'Against the run']] },
-    { id: 'ticks', label: 'Trade length', type: 'select', value: '1', options: [['1', '1 tick'], ['2', '2 ticks'], ['3', '3 ticks'], ['5', '5 ticks']] },
+    { id: 'ticks', label: 'Trade length', type: 'select', value: '5', options: [['1', '1 tick'], ['2', '2 ticks'], ['3', '3 ticks'], ['5', '5 ticks']] },
     { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
     ...RISK(false),
   ],
@@ -87,7 +87,7 @@ const SCHEMA = {
   ],
   bulk: [
     { id: 'contract', label: 'Contract', type: 'select', value: 'DIGITOVER', options: CONTRACTS },
-    { id: 'digit', label: 'Digit', type: 'select', value: '1', options: digits(0, 9), show: (c) => !noBarrier(c) },
+    { id: 'digit', label: 'Digit', type: 'select', value: '0', options: digits(0, 9), show: (c) => !noBarrier(c) },
     { id: 'stake', label: 'Stake each', type: 'number', value: 1, min: 0.35, step: 0.5 },
     { id: 'count', label: 'Contracts per batch', type: 'number', value: 3, min: 1, max: 20, step: 1 },
     ...RISK(false),
@@ -108,6 +108,7 @@ const SCHEMA = {
 
 export function initBots(app) {
   const { market, pricer } = app;
+  const MOVED = { auto: { markets: ['best3', 'all'] }, scalp: { run: ['3', '4'], ticks: ['1', '5'] }, bulk: { digit: ['1', '0'] } };
   const st = { page: 'manual', cfg: {}, odds: {}, oddsSeq: 0, fit: {} };
 
   // ---------- config persistence ----------
@@ -115,7 +116,11 @@ export function initBots(app) {
     const defaults = Object.fromEntries(SCHEMA[id].map((f) => [f.id, f.value]));
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(CFG_KEY(id)) || '{}'); } catch { /* storage off */ }
-    st.cfg[id] = { ...defaults, ...saved };
+    // Recommended defaults changed (v2): move a saved value over only if it was still the old default.
+    if ((saved._v || 1) < 2) {
+      for (const [k, [was, now]] of Object.entries(MOVED[id] || {})) if (saved[k] === was) saved[k] = now;
+    }
+    st.cfg[id] = { ...defaults, ...saved, _v: 2 };
   }
   const saveCfg = (id) => { try { localStorage.setItem(CFG_KEY(id), JSON.stringify(st.cfg[id])); } catch { /* storage off */ } };
 
@@ -254,6 +259,7 @@ export function initBots(app) {
     const el = e.target.closest('[data-f]'); if (!el) return;
     const id = st.page, f = SCHEMA[id]?.find((x) => x.id === el.dataset.f); if (!f) return;
     st.cfg[id][f.id] = f.type === 'switch' ? el.checked : f.type === 'number' ? parseFloat(el.value) : el.value;
+    if (e.type === 'change' && (f.id === 'stake' || f.id === 'count')) fitLimits(id);
     saveCfg(id);
     if (id === 'auto' && f.id === 'level' && e.type === 'change') app.setPickThreshold(el.value);
     const affectsLayout = SCHEMA[id].some((x) => x.show) && e.type === 'change';
@@ -502,6 +508,28 @@ export function initBots(app) {
         <div><dt>Break-even</dt><dd>${tr ? `${(tr.breakEven * 100).toFixed(1)}%` : '–'}</dd></div>
       </dl>
       ${tr && n >= 1 ? `<p class="bh-verdict">${esc(tr.verdict)}</p>` : ''}`;
+  }
+
+  /**
+   * When the stake goes up past a limit, raise that limit to fit (and say so) instead of refusing
+   * to start: max stake to the stake, the per-run stop to 3 stakes, the daily stop to 5 stakes.
+   */
+  function fitLimits(id) {
+    const c = st.cfg[id];
+    const cost = (+c.stake || 0) * (id === 'bulk' ? Math.max(1, Math.round(+c.count || 1)) : 1);
+    if (!(cost > 0)) return;
+    const raised = [];
+    const bump = (k, v, label) => {
+      if (+c[k] > 0 && cost > +c[k]) {
+        c[k] = S.round2(v);
+        const inp = document.getElementById(`cfg-${id}-${k}`); if (inp) inp.value = c[k];
+        raised.push(`“${label}” to ${c[k].toFixed(2)}`);
+      }
+    };
+    bump('maxStake', cost, 'Max stake per trade');
+    bump('maxLoss', cost * 3, 'Stop after losing (this run)');
+    bump('dailyLoss', cost * 5, 'Stop if down today by');
+    if (raised.length) app.toast?.('info', `To fit a ${cost.toFixed(2)} stake, raised ${raised.map(esc).join(', ')}. Change them under Limits and martingale.`);
   }
 
   /** A stake that the bot's own limits would refuse, caught before Start instead of at the first trade. */

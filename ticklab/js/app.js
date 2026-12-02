@@ -1,11 +1,11 @@
 // Boot: sockets, market, engine, UI, and the account/connection flow.
-import { DerivSocket, PatAuth, PUBLIC_WS_URL, listAccounts, getOtpUrl } from './api.js?v=67655399e5';
-import { Market, Pricer, MarketHub, MARKETS } from './market.js?v=67655399e5';
-import { rankStrength } from './strength.js?v=67655399e5';
-import { Engine } from './engine.js?v=67655399e5';
-import { initUI } from './ui.js?v=67655399e5';
-import { initTrade } from './trade.js?v=67655399e5';
-import { initBots } from './bots.js?v=67655399e5';
+import { DerivSocket, PatAuth, PUBLIC_WS_URL, listAccounts, getOtpUrl } from './api.js?v=adfa1738eb';
+import { Market, Pricer, MarketHub, MARKETS } from './market.js?v=adfa1738eb';
+import { rankStrength } from './strength.js?v=adfa1738eb';
+import { Engine } from './engine.js?v=adfa1738eb';
+import { initUI } from './ui.js?v=adfa1738eb';
+import { initTrade } from './trade.js?v=adfa1738eb';
+import { initBots } from './bots.js?v=adfa1738eb';
 
 const AUTH_KEY = 'ticklab.auth'; // sessionStorage only: gone when the tab closes
 const MARKET_KEY = 'ticklab.market';

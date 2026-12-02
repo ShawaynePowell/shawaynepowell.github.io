@@ -18,8 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=67655399e5">
-<script type="module" src="js/app.js?v=67655399e5"></script>
+<link rel="stylesheet" href="styles.css?v=adfa1738eb">
+<script type="module" src="js/app.js?v=adfa1738eb"></script>
 </head>
 <body data-tab="chart" data-page="manual">
 <a class="skip" href="#main">Skip to trading</a>
@@ -111,7 +111,7 @@
         <button type="button" data-d="5" data-u="m" aria-pressed="false">5m</button>
       </div>
       <div class="fields two">
-        <div class="field" id="tStakeField"><label for="tStake">Stake</label><input id="tStake" type="number" inputmode="decimal" min="0.35" step="0.5" value="5"></div>
+        <div class="field" id="tStakeField"><label for="tStake">Stake</label><input id="tStake" type="number" inputmode="decimal" min="0.35" step="0.5" value="10"></div>
         <div class="field" id="tTargetField" hidden><label for="tTarget">Profit per win</label><input id="tTarget" type="number" inputmode="decimal" min="0.1" step="0.5" value="2"></div>
       </div>
       <p class="odds-line" id="tOdds" aria-live="polite"></p>
@@ -157,7 +157,7 @@
       <details class="more" id="aRisk">
         <summary>Limits and filters</summary>
         <div class="fields two">
-          <div class="field"><label for="aDay">Stop if down today by</label><input id="aDay" type="number" inputmode="decimal" min="0" step="1" value="20"></div>
+          <div class="field"><label for="aDay">Stop if down today by</label><input id="aDay" type="number" inputmode="decimal" min="0" step="1" value="50"></div>
           <div class="field"><label for="aUp">Stop when up by</label><input id="aUp" type="number" inputmode="decimal" min="0" step="1" value="20"></div>
           <div class="field"><label for="aMax">Max stake per trade</label><input id="aMax" type="number" inputmode="decimal" min="0" step="1" value="50"></div>
           <div class="field"><label for="aPause">Wait between trades, s</label><input id="aPause" type="number" inputmode="decimal" min="0" step="1" value="5"></div>

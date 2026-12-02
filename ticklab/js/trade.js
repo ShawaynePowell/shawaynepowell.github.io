@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=67655399e5';
-import { MARKETS, marketName } from './market.js?v=67655399e5';
-import { Chart } from './chart.js?v=67655399e5';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=67655399e5';
-import { assess } from './engine.js?v=67655399e5';
-import { pickBest } from './strength.js?v=67655399e5';
+import * as S from './strategies.js?v=adfa1738eb';
+import { MARKETS, marketName } from './market.js?v=adfa1738eb';
+import { Chart } from './chart.js?v=adfa1738eb';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=adfa1738eb';
+import { assess } from './engine.js?v=adfa1738eb';
+import { pickBest } from './strength.js?v=adfa1738eb';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -111,6 +111,15 @@ export function initTrade(app) {
     renderOffHint(); priceSoon(); renderChartBar();
   });
   ['tStake', 'tCount', 'tTp', 'tOff', 'tTarget'].forEach((id) => $(id).addEventListener('input', () => { renderOffHint(); priceSoon(); }));
+  // Trend Breaker uses this stake with its own limits: raise a limit that's too low instead of refusing later.
+  $('tStake').addEventListener('change', () => {
+    const cost = num('tStake', 0) * Math.max(1, Math.round(num('tCount', 1)));
+    if (!(cost > 0)) return;
+    const raised = [];
+    if (num('aMax', 0) > 0 && cost > num('aMax', 0)) { $('aMax').value = S.round2(cost); raised.push('“Max stake per trade”'); }
+    if (num('aDay', 0) > 0 && cost > num('aDay', 0)) { $('aDay').value = S.round2(cost * 5); raised.push('“Stop if down today by”'); }
+    if (raised.length && document.body.dataset.page === 'trend') toast('info', `Raised Trend Breaker’s ${raised.join(' and ')} to fit a ${cost.toFixed(2)} stake.`);
+  });
   ['aDay', 'aUp', 'aMax', 'aPause', 'aMart', 'aSteps', 'aMult', 'aWatch', 'aEngulf'].forEach((id) => $(id).addEventListener('input', () => { priceSoon(); renderAuto(); }));
 
   function renderOffHint() {
