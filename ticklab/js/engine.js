@@ -1,6 +1,6 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=d2ed4223ce';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=d2ed4223ce';
+import * as S from './strategies.js?v=8bd762cb9f';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=8bd762cb9f';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -490,11 +490,17 @@ export class Engine {
    */
   waitForPick(bot) {
     return new Promise((resolve) => {
+      // The same market and direction must pass for `hold` checks in a row (one per second),
+      // so a single spike over the level doesn't trigger a trade.
+      let held = 0, key = '';
       const iv = setInterval(() => {
         if (!this.running) { clearInterval(iv); resolve(null); return; }
         const p = bot.pick();
-        bot.onWait?.(p);
-        if (p.ok) { clearInterval(iv); resolve(p); }
+        const k = p.ok ? `${p.symbol}:${p.dir}` : '';
+        held = p.ok && k === key ? held + 1 : p.ok ? 1 : 0;
+        key = k;
+        bot.onWait?.({ ...p, held });
+        if (p.ok && held >= (bot.hold || 1)) { clearInterval(iv); resolve(p); }
       }, 1000);
       this._cancelWait = () => { clearInterval(iv); resolve(null); };
     });

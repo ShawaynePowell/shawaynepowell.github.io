@@ -1,5 +1,5 @@
 // Canvas chart: candles or tick line, auto trend lines, drawings (draggable), open trades with live P/L.
-import { lineAt } from './trend.js?v=d2ed4223ce';
+import { lineAt } from './trend.js?v=8bd762cb9f';
 
 const C = {
   up: '#2FD08A', down: '#FF5A5F', grid: 'rgba(255,255,255,0.05)', axis: '#8B93A1', text: '#F2F4F7',

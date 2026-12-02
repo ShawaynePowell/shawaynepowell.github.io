@@ -262,7 +262,7 @@ export function riskCheck({ batchCost, risk, sessionPL, todayPL, balance, isReal
     return 'Real-money trades are off. Switch on “Allow real-money trades” to place them.';
   }
   if (risk.maxStake > 0 && batchCost > risk.maxStake + 1e-9) {
-    return `This batch costs ${batchCost.toFixed(2)}, above your max stake per batch of ${risk.maxStake.toFixed(2)}. Lower the stake or raise the limit.`;
+    return `This batch costs ${batchCost.toFixed(2)}, above this bot’s max stake of ${risk.maxStake.toFixed(2)}. Lower the stake, or raise “Max stake per trade” under the bot’s limits.`;
   }
   if (risk.dailyLoss > 0 && todayPL <= -risk.dailyLoss + 1e-9) {
     return `Stopped: you are down ${Math.abs(todayPL).toFixed(2)} today, at your daily loss limit.`;

@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=d2ed4223ce';
-import { MARKETS, marketName } from './market.js?v=d2ed4223ce';
-import { Chart } from './chart.js?v=d2ed4223ce';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=d2ed4223ce';
-import { assess } from './engine.js?v=d2ed4223ce';
-import { pickBest } from './strength.js?v=d2ed4223ce';
+import * as S from './strategies.js?v=8bd762cb9f';
+import { MARKETS, marketName } from './market.js?v=8bd762cb9f';
+import { Chart } from './chart.js?v=8bd762cb9f';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=8bd762cb9f';
+import { assess } from './engine.js?v=8bd762cb9f';
+import { pickBest } from './strength.js?v=8bd762cb9f';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -135,7 +135,16 @@ export function initTrade(app) {
       takeProfit: Math.max(0, num('aUp', 0)), pauseMs: Math.max(0, num('aPause', 0)) * 1000, stopOnBust: true,
     };
   }
-  const manualRisk = (bot) => ({ ...autoRisk(bot), martingale: false });
+  // A tap is a trade you chose yourself, so it doesn't use the Trend Breaker limits (they live on that
+  // page and were blocking taps you couldn't see the reason for). Deriv's balance check still applies.
+  const manualRisk = (bot) => ({ ...autoRisk(bot), martingale: false, maxStake: 0, dailyLoss: 0, takeProfit: 0 });
+  /** On a real account, ask before a tap that stakes more than a fifth of the balance. */
+  function bigTradeOk(bot) {
+    const bal = Number(app.balance);
+    if (app.account?.account_type !== 'real' || !(bal > 0)) return true;
+    const cost = bot.kind === 'hl' ? bot.stake * (bot.count || 1) : 2 * bot.target;
+    return cost <= bal * 0.2 || confirm(`This trade stakes about ${cost.toFixed(2)} of your ${bal.toFixed(2)} real balance. Place it?`);
+  }
 
   // ---------- pricing (Higher, Lower, both) ----------
   let priceTimer = 0, priceSeq = 0;
@@ -206,6 +215,7 @@ export function initTrade(app) {
   // Manual trades run on their own, so they never block (or get stopped by) auto-trade.
   async function place(dir) {
     const bot = tradeBot(dir);
+    if (!bigTradeOk(bot)) return;
     const btn = dir === 'lower' ? $('btnLower') : $('btnHigher');
     btn.disabled = true;
     setTimeout(renderChartBar, 600); // short guard against double taps
@@ -222,12 +232,19 @@ export function initTrade(app) {
   $('btnLower').addEventListener('click', () => place('lower'));
 
   // ---------- market strength + auto pick ----------
-  const THR_KEY = 'ticklab.pickThr';
+  const THR_KEY = 'ticklab.pickThr.v2'; // v2: default raised to 90%
   try { const v = localStorage.getItem(THR_KEY); if (v) $('sThr').value = v; } catch { /* storage off */ }
-  if (!$('sThr').value) $('sThr').value = '70';
-  $('sThr').addEventListener('change', () => { try { localStorage.setItem(THR_KEY, $('sThr').value); } catch { /* storage off */ } renderStrength(); renderChartBar(); });
-  app.pickThreshold = () => Number($('sThr').value) || 70;
-  app.pickBest = (mode = 'with') => pickBest(app.strengths(), app.pickThreshold(), mode);
+  if (!$('sThr').value) $('sThr').value = '90';
+  app.setPickThreshold = (v) => {
+    $('sThr').value = String(v);
+    if (!$('sThr').value) $('sThr').value = '90';
+    try { localStorage.setItem(THR_KEY, $('sThr').value); } catch { /* storage off */ }
+    renderStrength(); renderChartBar(); app.renderBots?.();
+  };
+  $('sThr').addEventListener('change', () => app.setPickThreshold($('sThr').value));
+  app.pickThreshold = () => Number($('sThr').value) || 90;
+  // strict: the short, medium and long windows must all point the same way
+  app.pickBest = (mode = 'with', strict = true) => pickBest(app.strengths(), app.pickThreshold(), mode, { requireAgree: strict });
   function renderStrength() {
     if (!['manual', 'auto', 'trend'].includes(document.body.dataset.page)) return;
     const rows = app.strengths(), thr = app.pickThreshold();
@@ -254,7 +271,9 @@ export function initTrade(app) {
   });
   function renderPick() {
     const p = app.pickBest('with');
-    $('payPick').textContent = p.ok ? `${marketName(p.symbol)} ${p.dir === 'higher' ? '▲ Higher' : '▼ Lower'} · ${p.score}%` : p.best ? `Best ${p.best.score}% · needs ${app.pickThreshold()}%` : 'Scanning…';
+    const thr = app.pickThreshold();
+    $('payPick').textContent = p.ok ? `${marketName(p.symbol)} ${p.dir === 'higher' ? '▲ Higher' : '▼ Lower'} · ${p.score}%`
+      : p.best ? (p.best.score >= thr ? `Best ${p.best.score}% · mixed signal, waiting` : `Best ${p.best.score}% · needs ${thr}%`) : 'Scanning…';
     const btn = $('btnPick');
     btn.disabled = st.pickBusy || !app.account || app.tradingStatus !== 'open' || (app.account.account_type === 'real' && !app.allowReal) || !p.ok;
   }
@@ -267,6 +286,7 @@ export function initTrade(app) {
       if (p.symbol !== market.symbol) await app.changeMarket(p.symbol, { stopBots: false });
       const base = tradeBot(p.dir, p.symbol);
       const bot = base.kind === 'hl' ? base : { kind: 'hl', dir: p.dir, symbol: p.symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')), stake: num('tStake', 1), count: 1 };
+      if (!bigTradeOk(bot)) return;
       engine.log(`Auto pick: ${marketName(p.symbol)} at ${p.score}% strength, buying ${p.dir === 'higher' ? 'Higher' : 'Lower'}.`);
       const run = engine.runBatch(bot, manualRisk(bot), { manual: true });
       st.pickBusy = false; renderPick(); // don't lock the button for the whole trade

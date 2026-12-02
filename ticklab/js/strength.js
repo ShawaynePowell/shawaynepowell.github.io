@@ -40,7 +40,9 @@ export function marketStrength(quotes, windows = STRENGTH_WINDOWS) {
   const zs = windows.map((n) => (last - quotes[quotes.length - 1 - n]) / (sigma * Math.sqrt(n)));
   const z = zs.reduce((a, b) => a + b, 0) / zs.length;
   const score = Math.round(100 * (2 * normCdf(Math.abs(z)) - 1));
-  return { ok: true, score, dir: z > 0 ? 'higher' : z < 0 ? 'lower' : null, z, zs };
+  // agree: the short, medium and long windows all moved the same way (no pull-back against the drift)
+  const agree = zs.every((v) => v > 0) || zs.every((v) => v < 0);
+  return { ok: true, score, dir: z > 0 ? 'higher' : z < 0 ? 'lower' : null, z, zs, agree };
 }
 
 /** Rank markets by strength. list: [{ symbol, quotes }]. Returns rows sorted strongest first. */
@@ -54,9 +56,14 @@ export function rankStrength(list, windows = STRENGTH_WINDOWS) {
  * Pick the market to trade: the strongest one, only if it reaches `threshold` (0–100).
  * mode 'with' trades in the drift's direction, 'against' bets on it reversing.
  */
-export function pickBest(rows, threshold, mode = 'with') {
-  const best = rows.find((r) => r.ok && r.dir);
-  if (!best) return { ok: false, reason: 'Still loading prices for the markets.' };
+export function pickBest(rows, threshold, mode = 'with', { requireAgree = false } = {}) {
+  const ready = rows.filter((r) => r.ok && r.dir);
+  if (!ready.length) return { ok: false, reason: 'Still loading prices for the markets.' };
+  // strict: skip markets whose short and long moves disagree, then take the strongest of the rest
+  const best = (requireAgree && ready.find((r) => r.agree && r.score >= threshold)) || ready[0];
+  if (requireAgree && best.score >= threshold && !best.agree) {
+    return { ok: false, best, reason: `${best.score}% but its short and long moves disagree. Waiting for a clean signal.` };
+  }
   if (best.score < threshold) return { ok: false, best, reason: `No market is at ${threshold}% yet. The strongest is ${best.score}%.` };
   const dir = mode === 'against' ? (best.dir === 'higher' ? 'lower' : 'higher') : best.dir;
   return { ok: true, symbol: best.symbol, dir, score: best.score, best };

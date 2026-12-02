@@ -1,8 +1,8 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=d2ed4223ce';
-import { marketName } from './market.js?v=d2ed4223ce';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=d2ed4223ce';
-import { triggerMatches, hybridCheck } from './strategies.js?v=d2ed4223ce';
+import * as S from './strategies.js?v=8bd762cb9f';
+import { marketName } from './market.js?v=8bd762cb9f';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=8bd762cb9f';
+import { triggerMatches, hybridCheck } from './strategies.js?v=8bd762cb9f';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -56,6 +56,8 @@ const DURS = [['1t', '1 tick'], ['3t', '3 ticks'], ['5t', '5 ticks'], ['10t', '1
 const parseDur = (v) => { const m = /^(\d+)([tsm])$/.exec(v) || [0, 5, 't']; return [+m[1], m[2]]; };
 const SCHEMA = {
   auto: [
+    { id: 'level', label: 'Only trade at strength', type: 'select', value: '90', options: [['70', '70%+'], ['80', '80%+'], ['85', '85%+'], ['90', '90%+'], ['95', '95%+'], ['98', '98%+']] },
+    { id: 'hold', label: 'Signal must hold for', type: 'select', value: '3', options: [['1', '1 second'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']] },
     { id: 'mode', label: 'Trade', type: 'select', value: 'with', options: [['with', 'With the drift'], ['against', 'Against the drift']] },
     { id: 'dur', label: 'Trade length', type: 'select', value: '5t', options: DURS },
     { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
@@ -121,7 +123,7 @@ export function initBots(app) {
       const [duration, unit] = parseDur(c.dur);
       const stake = +c.stake;
       return {
-        kind: 'scan', stake, duration, unit, mode: c.mode, nameOf: marketName,
+        kind: 'scan', stake, duration, unit, mode: c.mode, nameOf: marketName, hold: Math.max(1, +c.hold || 3),
         pick: () => app.pickBest(c.mode),
         onWait: (p) => { st.autoWait = p; },
         botFor: async (p) => {
@@ -218,6 +220,7 @@ export function initBots(app) {
   function renderCard() {
     const id = st.page;
     if (!SCHEMA[id]) return;
+    if (id === 'auto') st.cfg.auto.level = String(app.pickThreshold());
     const host = botById(id).page === 'chart' ? $('botCardChart') : $('botCardDigits');
     const other = host.id === 'botCardChart' ? $('botCardDigits') : $('botCardChart');
     other.innerHTML = ''; // only one settings card exists at a time, so ids stay unique
@@ -244,6 +247,7 @@ export function initBots(app) {
     const id = st.page, f = SCHEMA[id]?.find((x) => x.id === el.dataset.f); if (!f) return;
     st.cfg[id][f.id] = f.type === 'switch' ? el.checked : f.type === 'number' ? parseFloat(el.value) : el.value;
     saveCfg(id);
+    if (id === 'auto' && f.id === 'level' && e.type === 'change') app.setPickThreshold(el.value);
     const affectsLayout = SCHEMA[id].some((x) => x.show) && e.type === 'change';
     if (affectsLayout) { renderCard(); document.getElementById(`cfg-${id}-${f.id}`)?.focus(); }
     renderStage();
@@ -294,9 +298,13 @@ export function initBots(app) {
     if (!box || !market.quotes.length) return;
     if (id === 'auto') {
       const p = app.pickBest(st.cfg.auto.mode);
-      const b = p.best;
+      const b = p.best, w = app.engines.auto.running ? st.autoWait : null;
+      const hold = Math.max(1, +st.cfg.auto.hold || 3);
+      const status = p.ok
+        ? (w?.held ? `<b class="go">confirming ${Math.min(w.held, hold)}/${hold}s</b>` : `<b class="go">signal: buy ${p.dir === 'higher' ? 'Rise' : 'Fall'}</b>`)
+        : b && b.score < app.pickThreshold() ? 'waiting' : 'short and long moves disagree, waiting';
       box.innerHTML = b
-        ? `<p class="run-text">Strongest now: <b>${esc(marketName(b.symbol))}</b> ${b.dir === 'higher' ? '▲' : '▼'} <b>${b.score}%</b> · needs ${app.pickThreshold()}%${p.ok ? ` · <b class="go">buy ${p.dir === 'higher' ? 'Rise' : 'Fall'}</b>` : ''}</p>`
+        ? `<p class="run-text">Strongest now: <b>${esc(marketName(b.symbol))}</b> ${b.dir === 'higher' ? '▲' : '▼'} <b>${b.score}%</b> · needs ${app.pickThreshold()}% · ${status}</p>`
         : `<p class="run-text">${esc(p.reason)}</p>`;
       return;
     }
