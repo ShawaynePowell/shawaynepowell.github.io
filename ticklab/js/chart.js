@@ -1,5 +1,5 @@
 // Canvas chart: candles or tick line, auto trend lines, drawings (draggable), open trades with live P/L.
-import { lineAt } from './trend.js?v=2cea9da211';
+import { lineAt } from './trend.js?v=d21ce2077e';
 
 const C = {
   up: '#2FD08A', down: '#FF5A5F', grid: 'rgba(255,255,255,0.05)', axis: '#8B93A1', text: '#F2F4F7',
@@ -165,15 +165,15 @@ export class Chart {
         ctx.strokeStyle = C.barrier; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(L.plotW, y); ctx.stroke(); ctx.lineWidth = 1;
         tag(ctx, L.plotW + 2, y, t.barrier.toFixed(pip), C.barrier, '#1a1500');
       }
-      // take profit / stop loss levels (Multipliers). Far-off levels sit at the edge with an arrow,
+      // take profit / stop loss levels (Multipliers), or an accumulator's band (it moves with every tick). Far-off levels sit at the edge with an arrow,
       // so they don't squash the chart.
       for (const lv of t.levels || []) {
         const yRaw = L.y(lv.price), top = TOP + 2, bottom = TOP + L.plotH - 2;
         const off = yRaw < top ? '↑' : yRaw > bottom ? '↓' : '';
         const y = Math.min(bottom, Math.max(top, yRaw));
-        const col = lv.kind === 'tp' ? C.up : C.down;
+        const col = lv.kind === 'tp' ? C.up : lv.kind === 'band' ? C.barrier : C.down;
         if (!off) { ctx.strokeStyle = col; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(L.plotW, y); ctx.stroke(); ctx.setLineDash([]); }
-        tag(ctx, L.plotW + 2, y, `${lv.kind === 'tp' ? 'TP' : 'SL'}${off || ' '}${lv.price.toFixed(pip)}`, col, '#0b0d10');
+        tag(ctx, L.plotW + 2, y, `${lv.kind === 'tp' ? 'TP' : lv.kind === 'band' ? '' : 'SL'}${off || (lv.kind === 'band' ? '' : ' ')}${lv.price.toFixed(pip)}`, col, '#0b0d10');
       }
       // a horizontal line at the entry price for as long as the trade is open (Rise/Fall's barrier is the entry, so it's drawn once)
       if (t.entry && !(t.barrier && Math.abs(t.barrier - t.entry) < 1e-9)) {

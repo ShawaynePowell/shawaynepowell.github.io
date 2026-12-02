@@ -1,5 +1,5 @@
 // Live ticks, last-digit statistics, volatility estimate and quote helpers (public socket, no auth).
-import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=2cea9da211';
+import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=d21ce2077e';
 
 export const MARKETS = [
   { symbol: 'R_10', name: 'Volatility 10' },
@@ -141,6 +141,26 @@ export class Pricer {
     } catch (e) {
       return { error: e.message, code: e.code };
     }
+  }
+  /**
+   * Accumulator band for a market and growth rate: { frac (of the previous tick), dp (decimals Deriv
+   * rounds the distance to) }. It only changes if Deriv changes the contract, so it's kept for a day.
+   */
+  async accuBand(symbol, g) {
+    const KEY = 'ticklab.accuBands.v1', k = `${symbol}:${g}`;
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* storage off */ }
+    if (saved[k] && Date.now() - saved[k].at < 86_400_000) return saved[k];
+    try {
+      const r = await this.socket.send({ proposal: 1, amount: 10, basis: 'stake', contract_type: 'ACCU', currency: 'USD', growth_rate: g, underlying_symbol: symbol });
+      const d = r.proposal.contract_details || {};
+      const frac = Number(d.tick_size_barrier);
+      if (!(frac > 0)) return null;
+      const v = { frac, dp: String(d.barrier_spot_distance ?? '').split('.')[1]?.length ?? 3, at: Date.now() };
+      saved[k] = v;
+      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* storage off */ }
+      return v;
+    } catch { return null; }
   }
   /** Multipliers this market offers (e.g. [40, 100, 200, 300, 400]), or [] if none. Cached per market. */
   async multipliers(symbol) {

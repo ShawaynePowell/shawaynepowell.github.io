@@ -1,10 +1,11 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=2cea9da211';
-import { marketName } from './market.js?v=2cea9da211';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=2cea9da211';
-import { triggerMatches, hybridCheck } from './strategies.js?v=2cea9da211';
-import { MARKETS } from './market.js?v=2cea9da211';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=2cea9da211';
+import * as S from './strategies.js?v=d21ce2077e';
+import { marketName } from './market.js?v=d21ce2077e';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=d21ce2077e';
+import { triggerMatches, hybridCheck } from './strategies.js?v=d21ce2077e';
+import { MARKETS } from './market.js?v=d21ce2077e';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=d21ce2077e';
+import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=d21ce2077e';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -60,15 +61,18 @@ const DURS = [['1t', '1 tick'], ['3t', '3 ticks'], ['5t', '5 ticks'], ['10t', '1
 const parseDur = (v) => { const m = /^(\d+)([tsm])$/.exec(v) || [0, 5, 't']; return [+m[1], m[2]]; };
 const SCHEMA = {
   auto: [
-    { id: 'level', label: 'Only trade at strength', type: 'select', value: '90', adv: true, options: [['70', '70%+'], ['80', '80%+'], ['85', '85%+'], ['90', '90%+'], ['95', '95%+'], ['98', '98%+']] },
-    { id: 'hold', label: 'Signal must hold for', type: 'select', value: '3', adv: true, options: [['1', '1 second'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']] },
-    { id: 'mode', label: 'Trade', type: 'select', value: 'with', adv: true, options: [['with', 'With the drift'], ['against', 'Against the drift']] },
-    { id: 'ctype', label: 'Trade type', type: 'select', value: 'rf', options: [['rf', 'Fixed time (Rise/Fall)'], ['mult', 'Until TP / SL (Multiplier)']] },
-    { id: 'dur', label: 'Trade length', type: 'select', value: '5t', options: DURS, show: (c) => c.ctype !== 'mult' },
+    { id: 'ctype', label: 'Trade type', type: 'select', value: 'smart', options: [['smart', 'Smart scan (cheapest accumulator)'], ['rf', 'Fixed time (Rise/Fall)'], ['mult', 'Until TP / SL (Multiplier)']] },
+    { id: 'aticks', label: 'Hold each trade for', type: 'select', value: '2', options: [['1', '1 tick'], ['2', '2 ticks'], ['3', '3 ticks'], ['5', '5 ticks']], show: (c) => c.ctype === 'smart' },
+    { id: 'scanSecs', label: 'Analyse the markets for', type: 'select', value: '10', adv: true, options: [['5', '5 seconds'], ['10', '10 seconds']], show: (c) => c.ctype === 'smart' },
+    { id: 'needEdge', label: 'Only trade when the best choice is at break-even or better (rare, may never trade)', type: 'switch', value: false, adv: true, show: (c) => c.ctype === 'smart' },
+    { id: 'level', label: 'Only trade at strength', type: 'select', value: '90', adv: true, options: [['70', '70%+'], ['80', '80%+'], ['85', '85%+'], ['90', '90%+'], ['95', '95%+'], ['98', '98%+']], show: (c) => c.ctype !== 'smart' },
+    { id: 'hold', label: 'Signal must hold for', type: 'select', value: '3', adv: true, options: [['1', '1 second'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']], show: (c) => c.ctype !== 'smart' },
+    { id: 'mode', label: 'Trade', type: 'select', value: 'with', adv: true, options: [['with', 'With the drift'], ['against', 'Against the drift']], show: (c) => c.ctype !== 'smart' },
+    { id: 'dur', label: 'Trade length', type: 'select', value: '5t', options: DURS, show: (c) => c.ctype === 'rf' },
     { id: 'mtp', label: 'Take profit', type: 'number', value: 5, min: 0.1, step: 1, show: (c) => c.ctype === 'mult' },
     { id: 'msl', label: 'Stop loss', type: 'number', value: 5, min: 0.1, step: 1, show: (c) => c.ctype === 'mult' },
     { id: 'mmult', label: 'Multiplier', type: 'select', value: '0', options: [['0', 'Lowest (cheapest, slowest)'], ['1', '2nd lowest'], ['2', 'Middle'], ['3', '2nd highest'], ['4', 'Highest (fastest, dearest)']], show: (c) => c.ctype === 'mult' },
-    { id: 'markets', label: 'Markets to trade', type: 'select', value: 'all', adv: true, options: [['best3', 'Best 3 in Market fit'], ['fit', 'Only Market fit passes'], ['all', 'All markets']] },
+    { id: 'markets', label: 'Markets to trade', type: 'select', value: 'all', adv: true, options: [['best3', 'Best 3 in Market fit'], ['fit', 'Only Market fit passes'], ['all', 'All markets']], show: (c) => c.ctype !== 'smart' },
     { id: 'stake', label: 'Starting stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
     ...RISK(false),
   ],
@@ -125,9 +129,69 @@ export function initBots(app) {
     if ((saved._v || 1) < 2) {
       for (const [k, [was, now]] of Object.entries(MOVED[id] || {})) if (saved[k] === was) saved[k] = now;
     }
-    st.cfg[id] = { ...defaults, ...saved, _v: 2 };
+    if ((saved._v || 1) < 3 && id === 'auto' && saved.ctype === 'rf') saved.ctype = 'smart'; // v3: Smart scan is the new default
+    st.cfg[id] = { ...defaults, ...saved, _v: 3 };
   }
   const saveCfg = (id) => { try { localStorage.setItem(CFG_KEY(id), JSON.stringify(st.cfg[id])); } catch { /* storage off */ } };
+
+
+  // ---------- Smart scan: the cheapest accumulator across every Volatility market ----------
+  // Each market × growth rate has a band (from Deriv, cached a day). The chance a tick stays inside it
+  // is exact from the stated volatility and whole-pip rounding, and it changes as the price moves,
+  // so the analysis window re-ranks every second and trades the leader at the end of it.
+  const VOL = MARKETS.filter((m) => statedVol(m.symbol)).map((m) => m.symbol);
+  const smart = { bands: {}, loading: false, start: 0, done: false };
+  const bandTotal = VOL.length * GROWTH_RATES.length;
+  const bandCount = () => Object.keys(smart.bands).length;
+  async function loadBands() {
+    if (smart.loading) return;
+    smart.loading = true;
+    try {
+      for (const sym of [market.symbol, ...VOL].filter((x, i, a) => VOL.includes(x) && a.indexOf(x) === i)) {
+        for (const g of GROWTH_RATES) {
+          const k = `${sym}:${g}`;
+          if (smart.bands[k]) continue;
+          const t0 = Date.now();
+          const v = await pricer.accuBand(sym, g);
+          if (v) smart.bands[k] = v;
+          if (!v || v.at >= t0) await new Promise((r) => setTimeout(r, window.__mock ? 0 : 1200)); // fetched live: stay well inside Deriv's rate limit
+        }
+      }
+      smart.done = true; // one full pass (a market that failed is retried on the next)
+    } finally { smart.loading = false; }
+  }
+  function smartRank(ticks) {
+    const rows = [];
+    for (const sym of VOL) {
+      const m = sym === market.symbol ? market : app.hub.markets.get(sym);
+      const price = m?.quotes?.at(-1);
+      if (!(price > 0)) continue;
+      const bands = {};
+      for (const g of GROWTH_RATES) if (smart.bands[`${sym}:${g}`]) bands[g] = smart.bands[`${sym}:${g}`];
+      // the larger of the stated and the measured spread, so a market moving more than Deriv states never looks better than it is
+      const sigma = Math.max(tickSigma(sym, price), measuredSigma(m.quotes.slice(-300)));
+      rows.push({ symbol: sym, price, pip: 10 ** -(m.pip ?? 2), bands, sigma });
+    }
+    return rankAccumulators(rows, ticks);
+  }
+  /** One analysis step (once a second while Auto Trade waits). */
+  function smartPick(c) {
+    const ticks = +c.aticks || 1, secs = +c.scanSecs || 10;
+    if (bandCount() < bandTotal) loadBands();
+    if (!smart.done && bandCount() < bandTotal) return { ok: false, reason: `Reading Deriv’s accumulator bands ${bandCount()}/${bandTotal} (first run only, about a minute)…` };
+    const rows = smartRank(ticks);
+    if (!rows.length) return { ok: false, reason: 'Waiting for prices…' };
+    if (!smart.start) smart.start = Date.now();
+    const top = rows[0];
+    const el = Math.floor((Date.now() - smart.start) / 1000);
+    if (el < secs) return { ok: false, analysing: true, reason: `Analysing ${rows.length} market × growth choices… ${el}/${secs}s`, rows };
+    if (c.needEdge && top.perTick < 0) {
+      smart.start = 0;
+      return { ok: false, reason: `Best now costs ${(-top.perTick * 100).toFixed(2)} per $100 a tick. Waiting for break-even.`, rows };
+    }
+    return { ok: true, symbol: top.symbol, dir: 'accu', score: +(top.stay * 100).toFixed(2), row: top, rows };
+  }
+  const pct = (x, d = 2) => `${(x * 100).toFixed(d)}%`;
 
   /** Turn a bot's settings into what the engine runs. */
   function botFor(id) {
@@ -136,6 +200,22 @@ export function initBots(app) {
     if (id === 'auto') {
       const [duration, unit] = parseDur(c.dur);
       const stake = +c.stake;
+      if (c.ctype === 'smart') {
+        const ticks = +c.aticks || 1;
+        smart.start = 0;
+        return {
+          kind: 'scan', stake, hold: 1, nameOf: marketName,
+          accu: { ticks, best: () => smartRank(ticks)[0] || null, status: () => (bandCount() ? 'Waiting for prices…' : (loadBands(), 'Reading Deriv’s accumulator bands…')) },
+          pick: () => smartPick(c),
+          onWait: (p) => { st.autoWait = p; },
+          describe: (p) => `${marketName(p.symbol)} at ${Math.round(p.row.g * 100)}% growth: a tick stays ${pct(p.row.stay)} of the time (needs ${pct(p.row.breakEven)}). Holding ${ticks} tick${ticks > 1 ? 's' : ''}.`,
+          botFor: async (p) => {
+            smart.start = 0; // the next trade gets a fresh analysis window
+            if (p.symbol !== market.symbol) await app.changeMarket(p.symbol, { stopBots: false });
+            return { kind: 'accu', symbol: p.symbol, stake, g: p.row.g, ticks };
+          },
+        };
+      }
       const mult = c.ctype === 'mult' ? { idx: +c.mmult || 0, tp: Math.max(0, +c.mtp || 0), sl: Math.min(stake, Math.max(0, +c.msl || 0)) } : null; // a stop loss above the stake = close at the stake
       return {
         kind: 'scan', stake, duration, unit, mode: c.mode, nameOf: marketName, hold: Math.max(1, +c.hold || 3), mult,
@@ -292,7 +372,7 @@ export function initBots(app) {
     $(h).addEventListener('click', (e) => {
       if (!e.target.closest('[data-reset-cfg]')) return;
       const id = st.page;
-      st.cfg[id] = { ...Object.fromEntries(SCHEMA[id].map((f) => [f.id, f.value])), _v: 2 };
+      st.cfg[id] = { ...Object.fromEntries(SCHEMA[id].map((f) => [f.id, f.value])), _v: 3 };
       saveCfg(id);
       if (id === 'auto') app.setPickThreshold(st.cfg.auto.level);
       renderCard(); renderStage(); renderBotBar(); priceSoon();
@@ -325,6 +405,12 @@ export function initBots(app) {
     box.className = 'odds-line';
     if (!a) { box.textContent = 'Pricing…'; if (worst) worst.innerHTML = ''; return; }
     if (!a.ok) { box.className = 'odds-line refuse'; box.textContent = a.reason; if (worst) worst.innerHTML = ''; return; }
+    if (a.accu) {
+      const tp = takeProfitFor(a.batchCost, a.g, a.ticks);
+      box.innerHTML = `Best now: <b>${esc(marketName(a.symbol))}</b> at ${Math.round(a.g * 100)}% growth. Each trade stakes <b>${a.batchCost.toFixed(2)}</b> and closes at <b>+${tp.toFixed(2)}</b> after ${a.ticks} tick${a.ticks > 1 ? 's' : ''}, or loses the stake if a tick leaves the band. It gets there about <b>${pct(a.survive, 1)}</b> of the time (a tick stays ${pct(a.stay)}, break-even needs ${pct(a.breakEven)}). ${a.perTick < 0 ? `Deriv keeps <span class="cost">≈${(-a.perTick * 100).toFixed(2)} per $100 per tick</span>, the cheapest contract we found.` : `Right now this works out at <b>break-even or slightly better</b> (≈+${(a.perTick * 100).toFixed(2)} per $100 a tick); that’s rare and usually brief.`}`;
+      if (worst) worst.innerHTML = '';
+      return;
+    }
     if (a.mult) {
       const len = a.ticks ? a.ticks * (/^1HZ/.test(market.symbol) ? 1 : 2) : 0;
       const lenTxt = len ? ` Usually lasts about <b>${len < 90 ? `${Math.round(len)} seconds` : len < 5400 ? `${Math.round(len / 60)} minutes` : `${(len / 3600).toFixed(1)} hours`}</b>.` : '';
@@ -348,6 +434,13 @@ export function initBots(app) {
   function renderLive() {
     const id = st.page, box = $('botLive');
     if (!box || !market.quotes.length) return;
+    if (id === 'auto' && st.cfg.auto.ctype === 'smart') {
+      const c = st.cfg.auto, w = app.engines.auto.running ? st.autoWait : null;
+      const rows = w?.rows || (bandCount() ? smartRank(+c.aticks || 1) : (loadBands(), []));
+      const head = w ? (w.ok ? '<b class="go">trading the leader</b>' : esc(w.reason)) : bandCount() < bandTotal && !smart.done ? `Reading Deriv’s accumulator bands ${bandCount()}/${bandTotal} (first run only, about a minute)…` : 'Live ranking (press Start to analyse and trade)';
+      box.innerHTML = `<p class="run-text">${head}</p>` + (rows.length ? `<ol class="smart-rank">${rows.slice(0, 3).map((r) => `<li><b>${esc(marketName(r.symbol))}</b> ${Math.round(r.g * 100)}% · stays ${pct(r.stay)} · needs ${pct(r.breakEven)} · <span class="${r.perTick >= 0 ? 'gain' : 'cost'}">${r.perTick >= 0 ? '+' : '−'}${Math.abs(r.perTick * 100).toFixed(2)} per $100 a tick</span></li>`).join('')}</ol>` : '');
+      return;
+    }
     if (id === 'auto') {
       const fa = st.fit.auto, mk = st.cfg.auto.markets;
       const p = mk !== 'all' && !fa?.ready ? { ok: false, reason: 'Checking which markets fit Auto Trade…' } : app.pickBest(st.cfg.auto.mode, true, autoAllowed(st.cfg.auto));
@@ -494,6 +587,13 @@ export function initBots(app) {
     const id = st.page, box = $('fitCard');
     if (id !== 'auto' && id !== 'scalp') return;
     const f = st.fit[id], c = st.cfg[id];
+    if (id === 'auto' && c.ctype === 'smart') {
+      box.innerHTML = `<div class="card-head"><h2 id="h-fit">How Smart scan chooses</h2></div>
+      <p class="muted small">An accumulator grows by its growth rate on every tick that stays inside a band around the last tick, and is lost on the first tick that doesn’t. Our study of every contract on real Deriv ticks found it the cheapest by far: about <b>0.1–0.6¢ per $1 a tick</b>, against about 5¢ for Rise/Fall.</p>
+      <p class="muted small">Before each trade the bot watches all ${VOL.length} Volatility markets for ${c.scanSecs} seconds. For each market and growth rate (1–5%) it works out the exact chance the next tick stays in the band, from the index’s stated volatility, the live price, and the whole-pip rounding of the band (which shifts as the price moves). It then trades the choice with the best average result, with a take profit that closes it after ${c.aticks} tick${+c.aticks > 1 ? 's' : ''}.</p>
+      <p class="fine">Honest limit: the rounding helps a little (about +0.4% stay on Vol 100) but no choice beat break-even on both halves of the real history. This picks where Deriv’s margin is smallest; it doesn’t remove it.</p>`;
+      return;
+    }
     const name = id === 'auto' ? 'Auto Trade' : 'Tick Scalper';
     if (!f) { box.innerHTML = `<div class="card-head"><h2 id="h-fit">Market fit</h2></div><p class="muted small">Loading every market’s recent ticks…</p>`; return; }
     const pct = (v) => (v === null || v === undefined ? '–' : `${Math.round(v * 100)}%`);

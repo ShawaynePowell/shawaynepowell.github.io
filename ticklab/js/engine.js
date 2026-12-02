@@ -1,6 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=2cea9da211';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=2cea9da211';
+import * as S from './strategies.js?v=d21ce2077e';
+import { takeProfitFor } from './accu.js?v=d21ce2077e';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=d21ce2077e';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -102,6 +103,12 @@ export async function assess({ bot, risk, pricer, market, currency }) {
     ]);
     if (o.error || u.error) return { ok: false, reason: o.error || u.error };
     return twoLegResult({ bot, risk, r1: o.R, r2: u.R, p1: h.pOver, p2: h.pUnder, exact: true, hybrid: h });
+  }
+  if (bot.kind === 'scan' && bot.accu) {
+    // Smart scan: the odds are the best market and growth rate found by the live analysis
+    const r = bot.accu.best();
+    if (!r) return { ok: false, reason: bot.accu.status?.() || 'Analysing every market…' };
+    return { ok: true, accu: true, ...r, batchCost: S.round2(bot.stake), ticks: bot.accu.ticks };
   }
   if (bot.kind === 'scan' && bot.mult) {
     const list = await pricer.multipliers(symbol);
@@ -261,6 +268,12 @@ export class Engine {
       const leg = { contract_type: bot.contract_type, barrier: bot.barrier, duration: bot.duration || 1, stake, symbol, currency };
       return { ok: true, legs: Array.from({ length: count }, () => ({ ...leg })), cost: S.round2(stake * count) };
     }
+    if (bot.kind === 'accu') {
+      const m = this.marketFor(bot.symbol || symbol);
+      const stake = Math.max(1, risk.martingale ? S.martingaleStake(this.baseStake(bot.stake, risk), risk.multiplier, this.m.step) : this.baseStake(bot.stake, risk));
+      const leg = { contract_type: 'ACCU', growth: bot.g, tpAmount: takeProfitFor(stake, bot.g, bot.ticks || 1), stake, symbol: m.symbol, currency, label: `Accumulator ${Math.round(bot.g * 100)}%` };
+      return { ok: true, legs: [leg], cost: S.round2(stake) };
+    }
     if (bot.kind === 'mult') {
       const m = this.marketFor(bot.symbol || symbol);
       if (!(bot.multiplier > 0)) return { ok: false, reason: 'Multipliers aren’t offered on this market.' };
@@ -326,6 +339,12 @@ export class Engine {
   }
 
   async buyLeg(sock, leg) {
+    if (leg.growth) {
+      // Accumulator: grows each tick price stays in the band; the take profit closes it after N ticks.
+      const parameters = { amount: leg.stake, basis: 'stake', contract_type: 'ACCU', currency: leg.currency, growth_rate: leg.growth, underlying_symbol: leg.symbol, limit_order: { take_profit: leg.tpAmount } };
+      const r = await sock.send({ buy: 1, price: leg.stake, parameters });
+      return r.buy;
+    }
     if (leg.multiplier) {
       // Multiplier: no duration. It stays open until take profit, stop loss, stop out or you close it.
       const limit = {};
@@ -420,6 +439,7 @@ export class Engine {
           barrier: leg.barrier ?? '', buyPrice: Number(b.value.buy_price), payout: Number(b.value.payout),
           profit: 0, status: 'open', entry: '', exit: '', account: this.getAccount()?.account_id, tp: leg.tp || 0,
           ...(leg.multiplier ? { multiplier: leg.multiplier, tpAmount: leg.tpAmount, slAmount: leg.slAmount } : {}),
+          ...(leg.growth ? { growth: leg.growth, tpAmount: leg.tpAmount } : {}),
         };
         this.txs.unshift(tx);
         bought.push(tx);
@@ -436,7 +456,8 @@ export class Engine {
         const poc = await this.settle(sock, tx.contractId, tx.tp);
         tx.profit = Number(poc.profit);
         tx.status = poc.status === 'won' || tx.profit > 0 ? 'won' : 'lost';
-        if (tx.multiplier) tx.closedBy = S.multClosedBy(tx.profit, tx.tpAmount, tx.slAmount, tx.buyPrice);
+        if (tx.growth) tx.closedBy = tx.profit > 0 ? 'tp' : 'out';
+        else if (tx.multiplier) tx.closedBy = S.multClosedBy(tx.profit, tx.tpAmount, tx.slAmount, tx.buyPrice);
         else if (poc.status === 'sold') tx.label += ' (sold)';
         tx.payout = Number(poc.payout ?? tx.payout);
         tx.entry = poc.entry_spot ?? '';

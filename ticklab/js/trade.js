@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=2cea9da211';
-import { MARKETS, marketName } from './market.js?v=2cea9da211';
-import { Chart } from './chart.js?v=2cea9da211';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=2cea9da211';
-import { assess } from './engine.js?v=2cea9da211';
-import { pickBest } from './strength.js?v=2cea9da211';
+import * as S from './strategies.js?v=d21ce2077e';
+import { MARKETS, marketName } from './market.js?v=d21ce2077e';
+import { Chart } from './chart.js?v=d21ce2077e';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=d21ce2077e';
+import { assess } from './engine.js?v=d21ce2077e';
+import { pickBest } from './strength.js?v=d21ce2077e';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -55,6 +55,8 @@ export function initTrade(app) {
   }
   const fmtLen = (secs) => (secs < 90 ? `${Math.round(secs)} seconds` : secs < 5400 ? `${Math.round(secs / 60)} minutes` : `${(secs / 3600).toFixed(1)} hours`);
   const isMult = (p) => p.contract_type === 'MULTUP' || p.contract_type === 'MULTDOWN';
+  const isAccu = (p) => p.contract_type === 'ACCU';
+  const accuTicks = (p) => Number(p.tick_passed ?? p.tick_count ?? 0);
   const ago = (p) => { const s = Math.max(0, Math.round((p.current_spot_time || Date.now() / 1000) - p.date_start)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`; };
   const multLimits = (p) => ({ tp: Number(p.limit_order?.take_profit?.order_amount || 0), sl: Math.abs(Number(p.limit_order?.stop_loss?.order_amount || 0)) });
   const WHY = { tp: 'take profit hit', sl: 'stop loss hit', stopout: 'stopped out', you: 'closed by you' };
@@ -544,12 +546,12 @@ export function initTrade(app) {
       sellable: p.is_valid_to_sell === 1 && !st.selling.has(p.contract_id),
       barrier: p.barrier !== null && p.barrier !== undefined ? Number(p.barrier) : null,
       entry: p.entry_spot ? Number(p.entry_spot) : null, entryEpoch: p.entry_spot_time || p.date_start,
-      levels: isMult(p) ? [['tp', p.limit_order?.take_profit?.value], ['sl', (p.limit_order?.stop_loss || p.limit_order?.stop_out)?.value]].filter(([, v]) => v).map(([kind, v]) => ({ kind, price: Number(v) })) : [],
-      start: p.date_start, expiry: isMult(p) ? null : p.date_expiry, profit: Number(p.profit || 0), now: p.current_spot_time,
+      levels: isAccu(p) ? [p.high_barrier, p.low_barrier].filter((v) => v !== undefined && v !== null).map((v) => ({ kind: 'band', price: Number(v) })) : isMult(p) ? [['tp', p.limit_order?.take_profit?.value], ['sl', (p.limit_order?.stop_loss || p.limit_order?.stop_out)?.value]].filter(([, v]) => v).map(([kind, v]) => ({ kind, price: Number(v) })) : [],
+      start: p.date_start, expiry: isMult(p) || isAccu(p) ? null : p.date_expiry, profit: Number(p.profit || 0), now: p.current_spot_time,
       unit: p.tick_count ? 't' : 's', ticks: p.tick_count, ticksDone: Math.min(p.tick_stream?.length ?? 0, p.tick_count || 0),
     }));
   }
-  const NAMES = { HIGHER: 'Higher', LOWER: 'Lower', CALL: 'Higher', PUT: 'Lower', ONETOUCH: 'Touch', MULTUP: 'Up', MULTDOWN: 'Down' }; // match the buttons
+  const NAMES = { HIGHER: 'Higher', LOWER: 'Lower', CALL: 'Higher', PUT: 'Lower', ONETOUCH: 'Touch', MULTUP: 'Up', MULTDOWN: 'Down', ACCU: 'Accumulator' }; // match the buttons
   const BOT_NAMES = { manual: 'Manual', auto: 'Auto Trade', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', lab: 'Digit Lab' };
   function renderTrades() {
     const now = Date.now() / 1000;
@@ -560,12 +562,15 @@ export function initTrade(app) {
     const open = [...st.open.values()].filter((p) => mine(botOf.get(p.contract_id)));
     const openIds = new Set(open.map((p) => p.contract_id));
     const settled = app.txs.filter((t) => (t.status === 'won' || t.status === 'lost') && !openIds.has(t.contractId) && mine(t.bot));
-    const recent = settled.slice(0, 6);
+    // Two-leg bots (Touch Hunter, Digit Hybrid) buy a pair on the same tick, sized so one winning leg nets the
+    // target: the other leg losing is the cost of covering both sides, so the pair is one result.
+    const items = pairUp(settled);
+    const recent = items.slice(0, 6);
     // running total of every finished trade in this list (not just the six shown)
-    const won = settled.filter((t) => t.profit > 0).length, total = S.round2(settled.reduce((a, t) => a + t.profit, 0));
+    const won = items.filter((t) => t.profit > 0).length, total = S.round2(settled.reduce((a, t) => a + t.profit, 0));
     const tot = $('tradesTotal');
     tot.hidden = !settled.length;
-    tot.innerHTML = settled.length ? `<span>${won} won · ${settled.length - won} lost</span><span>Total <b class="${total > 0 ? 'pos' : total < 0 ? 'neg' : ''}">${signed(total)}</b></span>` : '';
+    tot.innerHTML = settled.length ? `<span>${won} won · ${items.length - won} lost</span><span>Total <b class="${total > 0 ? 'pos' : total < 0 ? 'neg' : ''}">${signed(total)}</b></span>` : '';
     const rows = open.map((p) => {
       const pl = Number(p.profit || 0);
       const left = p.date_expiry ? Math.max(0, Math.round(p.date_expiry - (p.current_spot_time || now))) : null; // Deriv's clock, not the device's
@@ -573,15 +578,43 @@ export function initTrade(app) {
       const busy = st.selling.has(p.contract_id), can = p.is_valid_to_sell === 1 && !busy;
       return `<li class="open-row"><span class="o-name">${esc(name)} · ${esc(marketName(p.underlying_symbol))}<span class="res open">${busy ? 'Closing…' : 'Open'}</span></span>
         <span class="o-pl ${pl >= 0 ? 'pos' : 'neg'}">${signed(pl)}<button type="button" class="o-close" data-close-id="${p.contract_id}" ${can ? '' : 'disabled'} aria-label="Close ${esc(name)} trade now at ${signed(pl)}" title="${can ? 'Close this trade now' : 'Deriv doesn’t allow selling this contract right now'}">×</button></span>
-        <span class="o-sub">${isMult(p) ? (() => { const l = multLimits(p); return `Stake ${Number(p.buy_price).toFixed(2)} · ×${p.multiplier} · TP ${l.tp ? `+${l.tp.toFixed(2)}` : 'off'} · SL ${l.sl ? `−${l.sl.toFixed(2)}` : 'stake'}`; })() : `Stake ${Number(p.buy_price).toFixed(2)} · pays ${Number(p.payout).toFixed(2)}`}</span>
-        <span class="o-time">${isMult(p) ? `open ${ago(p)}` : p.tick_count ? `${Math.min(p.tick_stream?.length ?? 0, p.tick_count)}/${p.tick_count} ticks` : left !== null ? `${left}s left` : ''}</span></li>`;
-    }).concat(recent.map((t) => `<li class="settled"><span class="o-name">${esc(NAMES[t.type] || t.label)} · ${esc(marketName(t.symbol))}<span class="res ${t.status}">${t.status === 'won' ? 'Won' : 'Lost'}</span></span>
+        <span class="o-sub">${isAccu(p) ? `Stake ${Number(p.buy_price).toFixed(2)} · ${Math.round(Number(p.growth_rate) * 100)}% a tick · TP ${p.limit_order?.take_profit?.order_amount ? `+${Number(p.limit_order.take_profit.order_amount).toFixed(2)}` : 'off'}` : isMult(p) ? (() => { const l = multLimits(p); return `Stake ${Number(p.buy_price).toFixed(2)} · ×${p.multiplier} · TP ${l.tp ? `+${l.tp.toFixed(2)}` : 'off'} · SL ${l.sl ? `−${l.sl.toFixed(2)}` : 'stake'}`; })() : `Stake ${Number(p.buy_price).toFixed(2)} · pays ${Number(p.payout).toFixed(2)}`}</span>
+        <span class="o-time">${isAccu(p) ? `${accuTicks(p)} tick${accuTicks(p) === 1 ? '' : 's'} survived` : isMult(p) ? `open ${ago(p)}` : p.tick_count ? `${Math.min(p.tick_stream?.length ?? 0, p.tick_count)}/${p.tick_count} ticks` : left !== null ? `${left}s left` : ''}</span></li>`;
+    }).concat(recent.map((t) => t.legs ? pairRow(t) : `<li class="settled"><span class="o-name">${esc(NAMES[t.type] || t.label)} · ${esc(marketName(t.symbol))}<span class="res ${t.status}">${t.status === 'won' ? 'Won' : 'Lost'}</span></span>
         <span class="o-pl ${t.profit >= 0 ? 'pos' : 'neg'}">${signed(t.profit)}</span>
         <span class="o-sub">Stake ${t.buyPrice.toFixed(2)}${t.closedBy ? ` · <span class="o-why">${WHY[t.closedBy]}</span>` : t.label.includes('(sold)') ? ' · sold early' : ''}</span>
         <span class="o-time">${t.time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span></li>`));
     $('openList').innerHTML = rows.length ? rows.join('') : `<li class="empty">${page === 'manual' ? 'No trades yet. Tap Higher, Lower or Auto pick below.' : 'No trades from this bot yet.'}</li>`;
     $('closeAll').hidden = open.filter((p) => p.is_valid_to_sell === 1).length < 2;
     $('clearTrades').disabled = !app.txs.some((t) => t.status !== 'open' && clearScope(t.bot));
+  }
+  const PAIRED = new Set(['touch', 'hybrid']);
+  /** Settled trades with each two-leg batch merged into one item { legs, profit, status, time, symbol }. */
+  function pairUp(list) {
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i], b = list[i + 1];
+      if (PAIRED.has(a.bot) && b && b.bot === a.bot && b.batch === a.batch && Math.abs(new Date(a.time) - new Date(b.time)) < 5000) {
+        const legs = [b, a].sort((x, y) => Number(String(x.barrier).startsWith('-')) - Number(String(y.barrier).startsWith('-'))); // the line above first
+        const profit = S.round2(a.profit + b.profit);
+        out.push({ legs, profit, status: profit >= 0 ? 'won' : 'lost', time: a.time, symbol: a.symbol, bot: a.bot });
+        i++;
+      } else out.push(a);
+    }
+    return out;
+  }
+  function pairRow(t) {
+    const touch = t.bot === 'touch';
+    const hits = t.legs.filter((l) => l.status === 'won').length;
+    const name = touch ? 'Touch + Touch' : t.legs.map((l) => l.label).join(' + ');
+    const what = touch
+      ? (hits === 2 ? 'both lines touched' : hits === 1 ? `${t.legs[0].status === 'won' ? 'upper' : 'lower'} line touched, so the other leg expired` : 'neither line touched')
+      : (hits === 2 ? 'both legs won' : hits === 1 ? 'one leg won, covering both stakes' : 'the digit landed between: both lost');
+    const stake = t.legs.reduce((a, l) => a + l.buyPrice, 0);
+    return `<li class="settled"><span class="o-name">${esc(name)} · ${esc(marketName(t.symbol))}<span class="res ${t.status}">${t.status === 'won' ? 'Won' : 'Lost'}</span></span>
+        <span class="o-pl ${t.profit >= 0 ? 'pos' : 'neg'}">${signed(t.profit)}</span>
+        <span class="o-sub">Pair staked ${stake.toFixed(2)} · <span class="o-why">${what}</span></span>
+        <span class="o-time">${new Date(t.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span></li>`;
   }
   // Manual and the leaderboard clear every bot's history; a bot page clears only its own trades.
   const clearScope = (bot) => { const pg = document.body.dataset.page; return pg === 'manual' || pg === 'board' || bot === pg || bot === 'manual' || bot === undefined; };
@@ -628,7 +661,8 @@ export function initTrade(app) {
     const p = open[open.length - 1];
     const now = p.current_spot_time || Date.now() / 1000;
     let progress = 0, when = '';
-    if (isMult(p)) { const l = multLimits(p), pr = Number(p.profit || 0), lo = l.sl || Number(p.buy_price); progress = l.tp ? Math.min(1, Math.max(0, (pr + lo) / (l.tp + lo))) : 0; when = `open ${ago(p)}`; }
+    if (isAccu(p)) { when = `${accuTicks(p)} ticks in`; const tp = Number(p.limit_order?.take_profit?.order_amount || 0); progress = tp ? Math.min(1, Math.max(0, Number(p.profit || 0) / tp)) : 0; }
+    else if (isMult(p)) { const l = multLimits(p), pr = Number(p.profit || 0), lo = l.sl || Number(p.buy_price); progress = l.tp ? Math.min(1, Math.max(0, (pr + lo) / (l.tp + lo))) : 0; when = `open ${ago(p)}`; }
     else if (p.tick_count) { const d = Math.min(p.tick_stream?.length ?? 0, p.tick_count); progress = d / p.tick_count; when = `${d}/${p.tick_count} ticks`; }
     else if (p.date_expiry && p.date_start) { const tot = p.date_expiry - p.date_start; const el = Math.min(tot, Math.max(0, now - p.date_start)); progress = el / tot; when = `${Math.max(0, Math.round(tot - el))}s left`; }
     const name = NAMES[p.contract_type] || S.contractLabel(p.contract_type, p.barrier);
