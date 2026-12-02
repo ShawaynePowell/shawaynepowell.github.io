@@ -1,11 +1,12 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=cc63282467';
-import { marketName } from './market.js?v=cc63282467';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=cc63282467';
-import { triggerMatches, hybridCheck } from './strategies.js?v=cc63282467';
-import { MARKETS } from './market.js?v=cc63282467';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=cc63282467';
-import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=cc63282467';
+import * as S from './strategies.js?v=ee796b583a';
+import { marketName } from './market.js?v=ee796b583a';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=ee796b583a';
+import { triggerMatches, hybridCheck } from './strategies.js?v=ee796b583a';
+import { MARKETS } from './market.js?v=ee796b583a';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=ee796b583a';
+import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=ee796b583a';
+import { DIGIT_SETUPS, rankDigitSetups, rankHybrids, rankByPayout, preferCurrent, AUTO_WAIT } from './autopick.js?v=ee796b583a';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,6 +78,7 @@ const SCHEMA = {
     ...RISK(false),
   ],
   scalp: [
+    { id: 'autoPick', label: 'Auto: pick the market and settings with the best odds before every trade', type: 'switch', value: true },
     { id: 'run', label: 'Ticks in a row', type: 'select', value: '4', adv: true, options: digits(1, 6) },
     { id: 'mode', label: 'Then buy', type: 'select', value: 'with', adv: true, options: [['with', 'With the run'], ['against', 'Against the run']] },
     { id: 'ticks', label: 'Trade length', type: 'select', value: '5', adv: true, options: [['1', '1 tick'], ['2', '2 ticks'], ['3', '3 ticks'], ['5', '5 ticks']] },
@@ -84,26 +86,29 @@ const SCHEMA = {
     ...RISK(false),
   ],
   speed: [
-    { id: 'contract', label: 'Contract', type: 'select', value: 'DIGITDIFF', options: CONTRACTS },
-    { id: 'digit', label: 'Digit', type: 'select', value: '5', options: digits(0, 9), show: (c) => !noBarrier(c) },
+    { id: 'autoPick', label: 'Auto: pick the market and settings with the best odds before every trade', type: 'switch', value: true },
+    { id: 'contract', label: 'Contract', type: 'select', value: 'DIGITDIFF', options: CONTRACTS, show: (c) => !c.autoPick },
+    { id: 'digit', label: 'Digit', type: 'select', value: '5', options: digits(0, 9), show: (c) => !c.autoPick && !noBarrier(c) },
     { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
-    { id: 'trigger', label: 'Buy when', type: 'select', value: 'every', options: [['every', 'Every tick'], ['digit', 'Last digit is'], ['run', 'Last few ticks all']] },
-    { id: 'tdigit', label: 'Trigger digit', type: 'select', value: '5', options: digits(0, 9), show: (c) => c.trigger === 'digit' },
-    { id: 'n', label: 'How many ticks', type: 'select', value: '3', options: digits(1, 6), show: (c) => c.trigger === 'run' },
-    { id: 'cond', label: 'Were', type: 'select', value: 'odd', options: [['even', 'Even'], ['odd', 'Odd'], ['over', 'Over'], ['under', 'Under']], show: (c) => c.trigger === 'run' },
-    { id: 'x', label: 'Than digit', type: 'select', value: '4', options: digits(0, 9), show: (c) => c.trigger === 'run' && (c.cond === 'over' || c.cond === 'under') },
+    { id: 'trigger', label: 'Buy when', type: 'select', value: 'every', options: [['every', 'Every tick'], ['digit', 'Last digit is'], ['run', 'Last few ticks all']], show: (c) => !c.autoPick },
+    { id: 'tdigit', label: 'Trigger digit', type: 'select', value: '5', options: digits(0, 9), show: (c) => !c.autoPick && c.trigger === 'digit' },
+    { id: 'n', label: 'How many ticks', type: 'select', value: '3', options: digits(1, 6), show: (c) => !c.autoPick && c.trigger === 'run' },
+    { id: 'cond', label: 'Were', type: 'select', value: 'odd', options: [['even', 'Even'], ['odd', 'Odd'], ['over', 'Over'], ['under', 'Under']], show: (c) => !c.autoPick && c.trigger === 'run' },
+    { id: 'x', label: 'Than digit', type: 'select', value: '4', options: digits(0, 9), show: (c) => !c.autoPick && c.trigger === 'run' && (c.cond === 'over' || c.cond === 'under') },
     ...RISK(false),
   ],
   bulk: [
-    { id: 'contract', label: 'Contract', type: 'select', value: 'DIGITOVER', options: CONTRACTS },
-    { id: 'digit', label: 'Digit', type: 'select', value: '0', options: digits(0, 9), show: (c) => !noBarrier(c) },
+    { id: 'autoPick', label: 'Auto: pick the market and settings with the best odds before every trade', type: 'switch', value: true },
+    { id: 'contract', label: 'Contract', type: 'select', value: 'DIGITOVER', options: CONTRACTS, show: (c) => !c.autoPick },
+    { id: 'digit', label: 'Digit', type: 'select', value: '0', options: digits(0, 9), show: (c) => !c.autoPick && !noBarrier(c) },
     { id: 'stake', label: 'Stake each', type: 'number', value: 1, min: 0.35, step: 0.5 },
     { id: 'count', label: 'Contracts per batch', type: 'number', value: 3, min: 1, max: 20, step: 1 },
     ...RISK(false),
   ],
   hybrid: [
-    { id: 'a', label: 'Over', type: 'select', value: '5', options: digits(0, 8) },
-    { id: 'b', label: 'Under', type: 'select', value: '4', options: digits(1, 9) },
+    { id: 'autoPick', label: 'Auto: pick the market and settings with the best odds before every trade', type: 'switch', value: true },
+    { id: 'a', label: 'Over', type: 'select', value: '5', options: digits(0, 8), show: (c) => !c.autoPick },
+    { id: 'b', label: 'Under', type: 'select', value: '4', options: digits(1, 9), show: (c) => !c.autoPick },
     { id: 'target', label: 'Profit per win', type: 'number', value: 1, min: 0.1, step: 0.5 },
     ...RISK(true),
   ],
@@ -231,6 +236,93 @@ export function initBots(app) {
     return touchBusy;
   }
 
+  // ---------- Auto mode for Tick Scalper, Speedbot, Bulk Trader and Digit Hybrid ----------
+  // Deriv's payouts differ by market while the chance of winning doesn't, so Auto picks the market and setting with
+  // the highest average return (p × payout − 1). Digit and Rise/Fall payouts hold steady, so they're kept for 6 hours
+  // and a pick after the first costs no price requests at all.
+  const PAY_KEY = 'ticklab.autoPays.v1', PAY_TTL = 6 * 3600_000;
+  let pays = {};
+  try { pays = JSON.parse(localStorage.getItem(PAY_KEY) || '{}'); } catch { /* storage off */ }
+  st.auto = {}; // per bot: { at, sym, best, rows, note }
+  async function payout(symbol, ct, barrier, duration) {
+    const k = `${symbol}:${ct}:${barrier ?? ''}:${duration}`;
+    if (pays[k] && Date.now() - pays[k].at < PAY_TTL) return pays[k].R;
+    const q = await pricer.price({ symbol, contract_type: ct, barrier, duration, stake: 10, currency: app.account?.currency || 'USD' });
+    if (q.error || !(q.R > 1)) return 0;
+    pays[k] = { R: q.R, at: Date.now() };
+    try { localStorage.setItem(PAY_KEY, JSON.stringify(pays)); } catch { /* storage off */ }
+    return q.R;
+  }
+  const autoBusy = {};
+  /** Work out (and remember) what Auto would trade for this bot now. */
+  function autoPick(id) {
+    if (autoBusy[id]) return autoBusy[id];
+    const c = st.cfg[id];
+    autoBusy[id] = (async () => {
+      let r;
+      if (id === 'scalp') {
+        // the market where Rise/Fall pays the most, then the trade length that pays the most there
+        const len = +c.ticks || 5;
+        const tier = rankByPayout(await Promise.all(VOL.map(async (symbol) => ({ symbol, R: await payout(symbol, 'CALL', null, len) }))));
+        const top = preferCurrent(tier, market.symbol);
+        if (!top) return null;
+        const lens = await Promise.all([1, 2, 3, 5].map(async (t) => ({ t, R: t === len ? top.R : await payout(top.symbol, 'CALL', null, t) })));
+        const bestLen = lens.reduce((a, b) => (b.R > a.R + 1e-9 ? b : a), lens.find((x) => x.t === len));
+        r = { sym: top.symbol, best: { ...top, ticks: bestLen.t, R: bestLen.R, ev: 0.5 * bestLen.R - 1 }, rows: tier };
+      } else {
+        // the market where digits pay the most (Even/Odd stands for the rest), then every digit setup there
+        const tier = rankByPayout(await Promise.all(VOL.map(async (symbol) => ({ symbol, R: await payout(symbol, 'DIGITEVEN', null, 1) }))));
+        const top = preferCurrent(tier, market.symbol);
+        if (!top) return null;
+        const setups = await Promise.all(DIGIT_SETUPS.map(async (x) => ({ ...x, R: await payout(top.symbol, x.ct, x.barrier, 1) })));
+        const table = [{ symbol: top.symbol, setups }];
+        const rows = id === 'hybrid' ? rankHybrids(table, +c.target || 1) : rankDigitSetups(table);
+        r = { sym: top.symbol, best: rows[0] || null, rows, tier };
+      }
+      st.auto[id] = { ...r, at: Date.now() };
+      if (st.page === id) { renderStage(); renderLive(); priceSoon(); }
+      return st.auto[id];
+    })().catch(() => null).finally(() => { autoBusy[id] = null; });
+    return autoBusy[id];
+  }
+  const cost100 = (ev) => (-ev * 100).toFixed(2);
+  function autoHtml(id) {
+    const c = st.cfg[id];
+    if (!c?.autoPick || !AUTO_WAIT[id] || id === 'touch') return '';
+    const a = st.auto[id];
+    if (!a?.best) { if (!autoBusy[id]) autoPick(id); return '<p class="stage-note">Auto is on: checking every Volatility market’s payouts…</p>'; }
+    const b = a.best, name = esc(marketName(a.sym));
+    const what = id === 'scalp' ? `Rise/Fall for <b>${b.ticks} tick${b.ticks > 1 ? 's' : ''}</b> (pays ${b.R.toFixed(3)}, wins 50%)`
+      : id === 'hybrid' ? `<b>Over ${b.a} + Under ${b.b}</b> (one or both win ${(b.pWin * 100).toFixed(0)}% of the time)`
+        : `<b>${esc(S.contractLabel(b.ct, b.barrier))}</b> (wins ${(b.p * 100).toFixed(0)}%, pays ${b.R.toFixed(3)})`;
+    const wait = Math.max(+c.pause || 0, AUTO_WAIT[id]);
+    const tier = (a.tier || a.rows || []).slice(0, 3).map((t) => `<li><b>${esc(marketName(t.symbol))}</b> · pays ${t.R.toFixed(3)}</li>`).join('');
+    return `<p class="stage-note">Auto: <b>${name}</b> · ${what}. Deriv keeps <span class="cost">≈${cost100(b.ev)} per $100</span>, the least of every market and setting it checked. Waits ${wait}s between trades.</p>${tier ? `<ol class="smart-rank">${tier}</ol>` : ''}`;
+  }
+  /** Settings the bot actually trades: Auto's pick when it's on and ready, otherwise the fields. */
+  function effective(id) {
+    const c = st.cfg[id], a = c.autoPick && st.auto[id]?.best ? st.auto[id] : null;
+    if (!a) return { c, a: null };
+    const b = a.best;
+    if (id === 'scalp') return { c: { ...c, ticks: String(b.ticks) }, a };
+    if (id === 'hybrid') return { c: { ...c, a: String(b.a), b: String(b.b) }, a };
+    return { c: { ...c, contract: b.ct, digit: String(b.barrier ?? c.digit), trigger: 'every' }, a };
+  }
+  /** Before every trade in Auto: refresh the pick, move the chart to its market, and return the bot to trade. */
+  function autoNext(id, make) {
+    return async () => {
+      const eng = app.engines[id];
+      const a = await autoPick(id);
+      if (!eng.running) return null;
+      if (!a?.best) { eng.log('Auto couldn’t price the markets; using your settings on the chart’s market.', 'warn'); return make(st.cfg[id]); }
+      if (a.sym !== market.symbol) {
+        eng.log(`Auto: ${marketName(a.sym)} pays the most right now. Switching to it.`);
+        await app.changeMarket(a.sym, { stopBots: false });
+      }
+      return { ...make(effective(id).c), symbol: a.sym };
+    };
+  }
+
   /** Turn a bot's settings into what the engine runs. */
   function botFor(id) {
     const c = st.cfg[id];
@@ -276,13 +368,28 @@ export function initBots(app) {
         },
       };
     }
-    if (id === 'scalp') return { kind: 'scalp', run: +c.run, mode: c.mode, ticks: +c.ticks, stake: +c.stake };
-    if (id === 'speed') {
-      const trigger = c.trigger === 'every' ? { mode: 'every' } : c.trigger === 'digit' ? { mode: 'digit', digit: +c.tdigit } : { mode: 'run', n: +c.n, cond: c.cond, x: +c.x };
-      return { kind: 'speed', contract_type: c.contract, barrier: noBarrier(c) ? null : digit(c.contract, +c.digit), duration: 1, stake: +c.stake, trigger };
+    const make = {
+      scalp: (k) => ({ kind: 'scalp', run: +k.run, mode: k.mode, ticks: +k.ticks, stake: +k.stake }),
+      speed: (k) => {
+        const trigger = k.trigger === 'every' ? { mode: 'every' } : k.trigger === 'digit' ? { mode: 'digit', digit: +k.tdigit } : { mode: 'run', n: +k.n, cond: k.cond, x: +k.x };
+        return { kind: 'speed', contract_type: k.contract, barrier: noBarrier(k) ? null : digit(k.contract, +k.digit), duration: 1, stake: +k.stake, trigger };
+      },
+      bulk: (k) => ({ kind: 'digit', contract_type: k.contract, barrier: noBarrier(k) ? null : digit(k.contract, +k.digit), duration: 1, stake: +k.stake, count: Math.min(20, Math.max(1, Math.round(+k.count))) }),
+      hybrid: (k) => ({ kind: 'hybrid', a: +k.a, b: +k.b, target: +k.target }),
+    }[id];
+    if (make) {
+      const e = effective(id);
+      const bot = { ...make(e.c), ...(e.a ? { symbol: e.a.sym } : {}) }; // priced on Auto's market when it has one
+      if (!c.autoPick) return bot;
+      if (id === 'scalp') {
+        // the scalper watches the chart for its run, so Auto moves the chart first and sets the trade length
+        bot.next = async () => { const n = await autoNext(id, make.scalp)(); if (n) bot.ticks = n.ticks; return n && bot; };
+        return bot;
+      }
+      if (id === 'speed') bot.trigger = { mode: 'every' }; // waiting for a digit pattern doesn't change the odds
+      bot.next = autoNext(id, make);
+      return bot;
     }
-    if (id === 'bulk') return { kind: 'digit', contract_type: c.contract, barrier: noBarrier(c) ? null : digit(c.contract, +c.digit), duration: 1, stake: +c.stake, count: Math.min(20, Math.max(1, Math.round(+c.count))) };
-    if (id === 'hybrid') return { kind: 'hybrid', a: +c.a, b: +c.b, target: +c.target };
     if (id === 'touch') {
       const bot = { kind: 'touch2', offset: market.sigma(100) * +c.mult, duration: +c.ticks, target: +c.target, closeAt: true }; // always close the pair once it's up by the target
       if (!c.autoPick) return bot;
@@ -315,7 +422,7 @@ export function initBots(app) {
     return {
       martingale: !!c.martingale, maxSteps: Math.max(1, Math.round(+c.steps || 1)), multiplier: Math.max(1, +c.mult || 2), extra: Math.max(0, +c.extra || 0),
       maxStake: Math.max(0, +c.maxStake || 0), dailyLoss: Math.max(0, +c.dailyLoss || 0), takeProfit: Math.max(0, +c.takeProfit || 0), maxLoss: Math.max(0, +c.maxLoss || 0),
-      pauseMs: Math.max(0, +c.pause || 0) * 1000, stopOnBust: true, grow: !!c.grow,
+      pauseMs: Math.max(0, +c.pause || 0, c.autoPick && AUTO_WAIT[id] ? AUTO_WAIT[id] : 0) * 1000, stopOnBust: true, grow: !!c.grow, // Auto keeps its own minimum wait
     };
   }
 
@@ -527,7 +634,7 @@ export function initBots(app) {
           ${Array.from({ length: need }, (_, i) => `<span class="${i < fill ? 'on' : ''}">${i < fill ? (dir > 0 ? '▲' : '▼') : ''}</span>`).join('')}
         </div>
         <p class="run-text">${run ? `<b>${run} ${dir > 0 ? 'up' : 'down'}</b> in a row` : 'Flat tick'} · needs ${need}${buyDir ? ` · <b class="go">buy ${buyDir}</b>` : ''}</p>
-        <div class="ticks-strip" aria-label="Last 12 tick moves">${arrows}</div>`;
+        <div class="ticks-strip" aria-label="Last 12 tick moves">${arrows}</div>${autoHtml('scalp')}`;
     } else {
       const d = market.digits().slice(-12);
       box.innerHTML = `<div class="ticks-strip digits" aria-label="Last 12 digits">${d.map((x, i) => `<i class="${i === d.length - 1 ? 'now' : ''}">${x}</i>`).join('')}</div>`;
@@ -557,7 +664,7 @@ export function initBots(app) {
       const trig = bot.trigger.mode === 'every' ? 'every tick' : bot.trigger.mode === 'digit' ? `last digit is ${bot.trigger.digit}` : `last ${bot.trigger.n} digits all ${bot.trigger.cond}${['over', 'under'].includes(bot.trigger.cond) ? ` ${bot.trigger.x}` : ''}`;
       box.innerHTML = stageHead(id) + `
         <div class="digit-stream">${win.map((x, i) => `<span class="${fired[i] ? 'fired' : ''} ${set.has(x) ? 'w' : 'l'}${i === win.length - 1 ? ' now' : ''}">${x}</span>`).join('')}</div>
-        <p class="stage-note">Buys <b>${esc(S.contractLabel(bot.contract_type, bot.barrier))}</b> when the ${esc(trig)}. Ringed digits are where it would have bought: <b>${fired.filter(Boolean).length}</b> of the last 24 ticks. Green digits are ones that win the contract.</p>`;
+        <p class="stage-note">Buys <b>${esc(S.contractLabel(bot.contract_type, bot.barrier))}</b> ${bot.trigger.mode === 'every' ? 'on every tick' : `when the ${esc(trig)}`}. Ringed digits are where it would have bought: <b>${fired.filter(Boolean).length}</b> of the last 24 ticks. Green digits are ones that win the contract.</p>`;
     } else if (id === 'bulk') {
       const bot = botFor('bulk');
       const mine = app.txs.filter((t) => t.bot === 'bulk');
@@ -574,7 +681,7 @@ export function initBots(app) {
         }).join('')}</div>
         <p class="stage-note">${batch.length ? `Last batch: <b class="${tot >= 0 ? 'pos' : 'neg'}">${signed(tot)}</b>. All ${batch.length} settle on the same tick, so they win or lose together.` : `Each batch buys ${bot.count} × ${esc(S.contractLabel(bot.contract_type, bot.barrier))} at once.`}</p>`;
     } else if (id === 'hybrid') {
-      const c = st.cfg.hybrid, h = hybridCheck(+c.a, +c.b);
+      const c = effective('hybrid').c, h = hybridCheck(+c.a, +c.b);
       const last = d[d.length - 1], recent = d.slice(-100);
       const cls = (x) => (!h.ok ? 'both' : h.both.includes(x) ? 'both' : h.over.includes(x) ? 'over' : h.under.includes(x) ? 'under' : 'none');
       const seen = recent.filter((x) => cls(x) !== 'none').length;
@@ -596,6 +703,7 @@ export function initBots(app) {
         </svg>
         <p class="stage-note">${open.length ? `<b>${open.length} touch contract${open.length > 1 ? 's' : ''} open.</b> Either line being touched wins.` : `Targets sit <b>±${bot.offset.toFixed(pip)}</b> from the price (${st.cfg.touch.mult}× the recent tick spread) for ${st.cfg.touch.ticks} ticks. Either touch nets your target.`}</p>${touchRankHtml()}`;
     }
+    if (['speed', 'bulk', 'hybrid'].includes(id)) box.insertAdjacentHTML('beforeend', autoHtml(id));
   }
   app.renderStage = renderStage;
   let stageRaf = 0;

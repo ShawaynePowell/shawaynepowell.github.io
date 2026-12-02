@@ -1,7 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=cc63282467';
-import { takeProfitFor } from './accu.js?v=cc63282467';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=cc63282467';
+import * as S from './strategies.js?v=ee796b583a';
+import { takeProfitFor } from './accu.js?v=ee796b583a';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=ee796b583a';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -53,7 +53,7 @@ export function durationProblem(ct, duration, unit) {
  *            touch2 {offset, duration, target}, hybrid {a, b, target}.
  */
 export async function assess({ bot, risk, pricer, market, currency }) {
-  const symbol = market.symbol;
+  const symbol = bot.symbol || market.symbol; // a bot in Auto is priced on the market it picked
   if (bot.kind === 'mult') {
     if (!(bot.multiplier > 0)) return { ok: false, reason: 'Multipliers aren’t offered on this market. Pick a Volatility index.' };
     if (!(bot.stake >= 1)) return { ok: false, reason: 'Multiplier trades need a stake of at least 1.00.' };

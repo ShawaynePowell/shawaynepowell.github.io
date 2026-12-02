@@ -8,7 +8,7 @@
 // match it): one tick moves with σ = price × vol × √(seconds per tick ÷ seconds per year). Prices move
 // in whole pips, so the band keeps every move of up to K pips, where K·pip < band; the tick is the
 // rounded value of a smooth move, so it stays when that move is within (K + ½) pips.
-import { normCdf } from './strength.js?v=cc63282467';
+import { normCdf } from './strength.js?v=ee796b583a';
 
 const YEAR = 365 * 24 * 3600;
 export const GROWTH_RATES = [0.01, 0.02, 0.03, 0.04, 0.05];
