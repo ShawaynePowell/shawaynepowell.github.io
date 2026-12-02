@@ -1,5 +1,5 @@
 // Canvas chart: candles or tick line, auto trend lines, drawings (draggable), open trades with live P/L.
-import { lineAt } from './trend.js?v=dd388c8899';
+import { lineAt } from './trend.js?v=d2ed4223ce';
 
 const C = {
   up: '#2FD08A', down: '#FF5A5F', grid: 'rgba(255,255,255,0.05)', axis: '#8B93A1', text: '#F2F4F7',
@@ -8,7 +8,9 @@ const C = {
 const AXIS_W = 64, TIME_H = 22, TOP = 34;
 
 export class Chart {
-  constructor(canvas, { onDrawingsChange } = {}) {
+  constructor(canvas, { onDrawingsChange, onClose } = {}) {
+    this.onClose = onClose;
+    this.closeBoxes = [];
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
     this.step = 9; // px per candle
@@ -180,6 +182,35 @@ export class Chart {
         ctx.font = '500 11px "Inter Tight", Inter, system-ui, sans-serif';
       }
     });
+    // one chip per open trade with an × that closes it early
+    this.closeBoxes = [];
+    ctx.font = '600 12px "Inter Tight", Inter, system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    const MAX_CHIPS = 4;
+    trades.slice(0, MAX_CHIPS).forEach((t, k) => {
+      const y = TOP + 6 + k * 30, h = 26;
+      const pl = t.profit || 0;
+      const txt = `${t.label || 'Trade'}  ${pl >= 0 ? '+' : '−'}${Math.abs(pl).toFixed(2)}`;
+      const tw = ctx.measureText(txt).width;
+      const w = tw + 20 + 26;
+      const x = 8;
+      ctx.fillStyle = 'rgba(14,16,20,0.86)'; roundRect(ctx, x, y, w, h, 13); ctx.fill();
+      ctx.strokeStyle = pl >= 0 ? C.up : C.down; ctx.stroke();
+      ctx.fillStyle = pl >= 0 ? C.up : C.down; ctx.textAlign = 'left';
+      ctx.fillText(txt, x + 10, y + h / 2 + 0.5);
+      const cx = x + w - 15, cy = y + h / 2;
+      ctx.beginPath(); ctx.arc(cx, cy, 9, 0, 7);
+      ctx.fillStyle = t.sellable ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.05)'; ctx.fill();
+      ctx.strokeStyle = t.sellable ? C.text : C.axis; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(cx - 3.5, cy - 3.5); ctx.lineTo(cx + 3.5, cy + 3.5); ctx.moveTo(cx + 3.5, cy - 3.5); ctx.lineTo(cx - 3.5, cy + 3.5); ctx.stroke();
+      ctx.lineWidth = 1;
+      if (t.id) this.closeBoxes.push({ id: t.id, x: cx, y: cy, sellable: t.sellable });
+    });
+    if (trades.length > MAX_CHIPS) {
+      ctx.fillStyle = C.axis; ctx.textAlign = 'left';
+      ctx.fillText(`+${trades.length - MAX_CHIPS} more in Trades below`, 12, TOP + 6 + MAX_CHIPS * 30 + 10);
+    }
+    ctx.font = '500 11px "Inter Tight", Inter, system-ui, sans-serif';
     // last price tag
     const last = mode === 'ticks' ? this.data.ticks.at(-1)?.quote : this.data.candles.at(-1)?.close;
     if (last !== undefined) {
@@ -222,6 +253,8 @@ export class Chart {
   }
   down(e) {
     const pt = this.pos(e); const L = this.L; if (!L || pt.x > L.plotW) return;
+    const x = this.closeBoxes.find((b) => dist(pt, b) < 18); // a finger-sized target around the ×
+    if (x) { e.preventDefault(); this.onClose?.(x.id); return; }
     const at = { t: L.t(pt.x), p: L.p(pt.y) };
     if (this.tool) {
       e.preventDefault();
@@ -247,8 +280,11 @@ export class Chart {
       this.render();
       return;
     }
+    const overX = this.closeBoxes.some((b) => dist(pt, b) < 18);
+    if (overX) { this.cv.style.cursor = 'pointer'; return; }
     const h = this.tool ? null : this.hit(pt);
-    if ((h?.d || null) !== (this.hover || null)) { this.hover = h?.d || null; this.cv.style.cursor = h ? 'grab' : this.tool ? 'crosshair' : 'default'; this.render(); }
+    this.cv.style.cursor = h ? 'grab' : this.tool ? 'crosshair' : 'default';
+    if ((h?.d || null) !== (this.hover || null)) { this.hover = h?.d || null; this.render(); }
   }
   up() {
     if (this.pending) {

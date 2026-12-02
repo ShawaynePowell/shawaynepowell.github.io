@@ -1,8 +1,8 @@
 // Rendering and events. Reads state from the app/engine, never talks to Deriv directly.
-import * as S from './strategies.js?v=dd388c8899';
-import { ApiError } from './api.js?v=dd388c8899';
-import { MARKETS } from './market.js?v=dd388c8899';
-import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=dd388c8899';
+import * as S from './strategies.js?v=d2ed4223ce';
+import { ApiError } from './api.js?v=d2ed4223ce';
+import { MARKETS } from './market.js?v=d2ed4223ce';
+import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=d2ed4223ce';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fallback = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fallback; };
@@ -677,18 +677,21 @@ export function initUI(app) {
     }
   });
 
-  $('market').addEventListener('change', () => {
-    app.stopAll('Stopped because the market changed.');
+  // Change the chart's market. Auto Trade switches markets itself, so it passes stopBots: false.
+  app.changeMarket = (symbol, { stopBots = true } = {}) => {
+    if (stopBots) app.stopAll('Stopped because the market changed.');
     ui.finderRows = null; ui.finderPick = null;
     if (ui.setupId === 'finder') { ui.setupId = 'steady'; syncSimpleInput(); }
     $('ttOffset').value = '';
     $('finderList').innerHTML = '';
     $('finderRun').textContent = 'Price setups';
-    app.setMarket($('market').value);
-  });
+    $('market').value = symbol;
+    return app.setMarket(symbol);
+  };
+  $('market').addEventListener('change', () => app.changeMarket($('market').value));
 
   // ---------- results ----------
-  const BOT_LABEL = { manual: 'Manual', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', lab: 'Digit Lab' };
+  const BOT_LABEL = { manual: 'Manual', auto: 'Auto Trade', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', lab: 'Digit Lab' };
   function renderResults() {
     const s = engine.summary();
     const today = engine.todayPL;

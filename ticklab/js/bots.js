@@ -1,8 +1,8 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=dd388c8899';
-import { marketName } from './market.js?v=dd388c8899';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=dd388c8899';
-import { triggerMatches, hybridCheck } from './strategies.js?v=dd388c8899';
+import * as S from './strategies.js?v=d2ed4223ce';
+import { marketName } from './market.js?v=d2ed4223ce';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=d2ed4223ce';
+import { triggerMatches, hybridCheck } from './strategies.js?v=d2ed4223ce';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,6 +12,7 @@ const CFG_KEY = (id) => `ticklab.bot.${id}`;
 
 const ICON = {
   manual: '<path d="M7 3.5l11 8.2-4.6.9 2.9 5.6-2.3 1.2-2.9-5.6-3.5 3z"/>',
+  auto: '<path d="M11 2.5l2.3 6 6 2.3-6 2.3-2.3 6-2.3-6-6-2.3 6-2.3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" opacity=".7"/>',
   trend: '<path d="M3 16l5-5 4 3 4-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 5h6v6z"/><path d="M3 20h18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 3"/>',
   scalp: '<path d="M13.5 2 5 13.5h6L10 22l9-12h-6.2z"/>',
   speed: '<path d="M12 5a9 9 0 0 0-9 9h3a6 6 0 0 1 12 0h3a9 9 0 0 0-9-9z"/><path d="M12 14l5-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="14" r="2"/>',
@@ -24,6 +25,7 @@ const ICON = {
 
 export const BOTS = [
   { id: 'manual', name: 'Manual', color: '#8FD3FF', page: 'chart', bar: 'hl', desc: 'You tap Higher or Lower. Pick a duration (1 tick to 5 minutes) and a stake; every trade shows on the chart.' },
+  { id: 'auto', name: 'Auto Trade', color: '#B48CFF', page: 'chart', bar: 'bot', generic: true, desc: 'Scans every market’s strength each second. When the strongest reaches your Auto pick level, it shows that market on the chart and trades Rise/Fall with (or against) its drift.' },
   { id: 'trend', name: 'Trend Breaker', color: '#C8F169', page: 'chart', bar: 'bot', desc: 'Draws support and resistance from swing points and trades when a candle closes through one. Works on 1-tick candles too.' },
   { id: 'scalp', name: 'Tick Scalper', color: '#FFB547', page: 'chart', bar: 'bot', generic: true, desc: 'Watches every tick. After a run of ticks in one direction, it buys a short Rise or Fall, with the run or against it.' },
   { id: 'speed', name: 'Speedbot', color: '#FF7AA8', page: 'digits', bar: 'bot', generic: true, desc: 'Buys one digit contract each time the latest tick matches your trigger, then waits for the result.' },
@@ -50,7 +52,15 @@ const RISK = (two) => [
     ? { id: 'extra', label: 'Recovery extra', type: 'number', value: 1, min: 0, step: 0.5, adv: true, show: (c) => c.martingale }
     : { id: 'mult', label: 'Multiplier', type: 'number', value: 2, min: 1, step: 0.1, adv: true, show: (c) => c.martingale },
 ];
+const DURS = [['1t', '1 tick'], ['3t', '3 ticks'], ['5t', '5 ticks'], ['10t', '10 ticks'], ['15s', '15s'], ['30s', '30s'], ['1m', '1m'], ['2m', '2m']];
+const parseDur = (v) => { const m = /^(\d+)([tsm])$/.exec(v) || [0, 5, 't']; return [+m[1], m[2]]; };
 const SCHEMA = {
+  auto: [
+    { id: 'mode', label: 'Trade', type: 'select', value: 'with', options: [['with', 'With the drift'], ['against', 'Against the drift']] },
+    { id: 'dur', label: 'Trade length', type: 'select', value: '5t', options: DURS },
+    { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
+    ...RISK(false),
+  ],
   scalp: [
     { id: 'run', label: 'Ticks in a row', type: 'select', value: '3', options: digits(1, 6) },
     { id: 'mode', label: 'Then buy', type: 'select', value: 'with', options: [['with', 'With the run'], ['against', 'Against the run']] },
@@ -107,6 +117,22 @@ export function initBots(app) {
   function botFor(id) {
     const c = st.cfg[id];
     const digit = (ct, d) => (ct === 'DIGITOVER' ? Math.min(8, d) : ct === 'DIGITUNDER' ? Math.max(1, d) : d);
+    if (id === 'auto') {
+      const [duration, unit] = parseDur(c.dur);
+      const stake = +c.stake;
+      return {
+        kind: 'scan', stake, duration, unit, mode: c.mode, nameOf: marketName,
+        pick: () => app.pickBest(c.mode),
+        onWait: (p) => { st.autoWait = p; },
+        botFor: async (p) => {
+          if (p.symbol !== market.symbol) {
+            app.toast?.('info', `${esc(marketName(p.symbol))} is strongest (${p.score}%). Switching the chart to it.`);
+            await app.changeMarket(p.symbol, { stopBots: false });
+          }
+          return { kind: 'hl', dir: p.dir, offset: 0, duration, unit, stake, count: 1, symbol: p.symbol };
+        },
+      };
+    }
     if (id === 'scalp') return { kind: 'scalp', run: +c.run, mode: c.mode, ticks: +c.ticks, stake: +c.stake };
     if (id === 'speed') {
       const trigger = c.trigger === 'every' ? { mode: 'every' } : c.trigger === 'digit' ? { mode: 'digit', digit: +c.tdigit } : { mode: 'run', n: +c.n, cond: c.cond, x: +c.x };
@@ -169,6 +195,7 @@ export function initBots(app) {
     $('botBar').hidden = b.bar !== 'bot';
     $('actionbar').hidden = b.bar !== 'lab';
     $('botHead').hidden = b.id === 'board';
+    app.setScan?.(['manual', 'auto', 'trend'].includes(b.id)); // the strength card lives on these pages
     if (b.id === 'scalp') app.trade?.setInterval(0); // the scalper lives on the 1-tick chart
     if (b.page === 'chart') { app.chart?.render(); app.trade?.priceNow(); }
     if (b.id === 'lab') app.onDigitsShown?.();
@@ -265,6 +292,14 @@ export function initBots(app) {
   function renderLive() {
     const id = st.page, box = $('botLive');
     if (!box || !market.quotes.length) return;
+    if (id === 'auto') {
+      const p = app.pickBest(st.cfg.auto.mode);
+      const b = p.best;
+      box.innerHTML = b
+        ? `<p class="run-text">Strongest now: <b>${esc(marketName(b.symbol))}</b> ${b.dir === 'higher' ? '▲' : '▼'} <b>${b.score}%</b> · needs ${app.pickThreshold()}%${p.ok ? ` · <b class="go">buy ${p.dir === 'higher' ? 'Rise' : 'Fall'}</b>` : ''}</p>`
+        : `<p class="run-text">${esc(p.reason)}</p>`;
+      return;
+    }
     if (id === 'scalp') {
       const q = market.quotes.slice(-13);
       const arrows = q.slice(1).map((v, i) => (v > q[i] ? '<i class="up">▲</i>' : v < q[i] ? '<i class="down">▼</i>' : '<i>•</i>')).join('');
@@ -385,7 +420,7 @@ export function initBots(app) {
     if (!acc) { note.textContent = 'Live prices. Connect your Deriv account to run bots.'; can = false; }
     else if (acc.account_type === 'real' && !app.allowReal) { can = false; note.className = 'action-note warn'; note.innerHTML = 'You’re on a real account. <button type="button" class="btn ghost" data-allow-real>Allow real-money trades</button>'; }
     else if (app.tradingStatus !== 'open') { note.textContent = 'Connecting to your account…'; can = false; }
-    else if (eng.running) note.textContent = eng.busy ? 'Trade open. Waiting for the result…' : id === 'scalp' ? 'Watching ticks for the next run…' : id === 'speed' ? 'Waiting for a tick that matches the trigger…' : id === 'trend' ? 'Watching for a candle to close through a line…' : 'Running…';
+    else if (eng.running) note.textContent = eng.busy ? 'Trade open. Waiting for the result…' : id === 'scalp' ? 'Watching ticks for the next run…' : id === 'auto' ? `Scanning markets for ${app.pickThreshold()}%+ strength…` : id === 'speed' ? 'Waiting for a tick that matches the trigger…' : id === 'trend' ? 'Watching for a candle to close through a line…' : 'Running…';
     else if (id === 'trend' && !a.ok) note.textContent = 'Pricing… set your stake and duration in the Trade card.';
     else if (other && other !== id) { note.className = 'action-note warn'; note.textContent = `${botById(other).name} is running. One bot runs at a time.`; can = false; }
     else if (eng.stopReason) { note.className = 'action-note warn'; note.textContent = eng.stopReason; }

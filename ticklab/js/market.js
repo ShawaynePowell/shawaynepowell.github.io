@@ -1,5 +1,5 @@
 // Live ticks, last-digit statistics, volatility estimate and quote helpers (public socket, no auth).
-import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=dd388c8899';
+import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=d2ed4223ce';
 
 export const MARKETS = [
   { symbol: 'R_10', name: 'Volatility 10' },
@@ -148,11 +148,22 @@ export class MarketHub {
     }
     return this.markets.get(symbol);
   }
-  /** Keep only these symbols streaming (plus `keep`). */
-  only(symbols) {
+  /**
+   * Set which symbols one owner (e.g. 'trend', 'scan') needs. The hub streams the union of every
+   * owner's set, minus `exclude` (the chart's market, which already streams on its own: Deriv
+   * refuses a second ticks subscription for the same symbol on one connection).
+   */
+  only(symbols, owner = 'default') {
+    (this.wants ||= new Map()).set(owner, new Set(symbols));
+    this.sync();
+  }
+  setExclude(symbol) { this.exclude = symbol; this.sync(); }
+  sync() {
+    const all = new Set();
+    for (const s of (this.wants || new Map()).values()) for (const x of s) if (x !== this.exclude) all.add(x);
     for (const [sym, m] of this.markets) {
-      if (!symbols.includes(sym)) { m.stop(); this.markets.delete(sym); }
+      if (!all.has(sym)) { m.stop(); this.markets.delete(sym); }
     }
-    symbols.forEach((s) => this.get(s));
+    all.forEach((s) => this.get(s));
   }
 }

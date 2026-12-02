@@ -1,6 +1,6 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=dd388c8899';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=dd388c8899';
+import * as S from './strategies.js?v=d2ed4223ce';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=d2ed4223ce';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -92,6 +92,9 @@ export async function assess({ bot, risk, pricer, market, currency }) {
     ]);
     if (o.error || u.error) return { ok: false, reason: o.error || u.error };
     return twoLegResult({ bot, risk, r1: o.R, r2: u.R, p1: h.pOver, p2: h.pUnder, exact: true, hybrid: h });
+  }
+  if (bot.kind === 'scan') {
+    return assess({ bot: { kind: 'hl', dir: 'higher', offset: 0, duration: bot.duration, unit: bot.unit, stake: bot.stake, count: 1 }, risk, pricer, market, currency });
   }
   if (bot.kind === 'scalp') {
     return assess({ bot: { kind: 'hl', dir: 'higher', offset: 0, duration: bot.ticks, unit: 't', stake: bot.stake, count: 1 }, risk, pricer, market, currency });
@@ -481,6 +484,22 @@ export class Engine {
     });
   }
 
+  /**
+   * Auto Trade: check the market scan once a second until a market reaches the threshold.
+   * bot: { pick: () => { ok, symbol, dir, score } }
+   */
+  waitForPick(bot) {
+    return new Promise((resolve) => {
+      const iv = setInterval(() => {
+        if (!this.running) { clearInterval(iv); resolve(null); return; }
+        const p = bot.pick();
+        bot.onWait?.(p);
+        if (p.ok) { clearInterval(iv); resolve(p); }
+      }, 1000);
+      this._cancelWait = () => { clearInterval(iv); resolve(null); };
+    });
+  }
+
   /** Auto loop (or a single batch when auto is off). */
   async start(bot, risk, { auto }) {
     if (this.running || this.busy) return;
@@ -504,6 +523,12 @@ export class Engine {
           if (!sig) break;
           batchBot = bot.botFor(sig);
           this.log(`${sig.symbolName}: ${sig.line.role || ''} ${sig.line.side} line broken (${sig.line.touches} touches). Trading ${sig.dir === 'higher' ? 'Higher' : 'Lower'}.`.replace('  ', ' '));
+        }
+        if (bot.kind === 'scan') {
+          const pick = await this.waitForPick(bot);
+          if (!pick) break;
+          batchBot = await bot.botFor(pick);
+          this.log(`${bot.nameOf?.(pick.symbol) || pick.symbol} strength ${pick.score}%. Trading ${pick.dir === 'higher' ? 'Higher' : 'Lower'}.`);
         }
         this.busy = true; this.onChange?.();
         const r = await this.runBatch(batchBot, risk);

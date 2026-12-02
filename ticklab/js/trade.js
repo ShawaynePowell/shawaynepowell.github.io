@@ -1,9 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=dd388c8899';
-import { MARKETS, marketName } from './market.js?v=dd388c8899';
-import { Chart } from './chart.js?v=dd388c8899';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=dd388c8899';
-import { assess } from './engine.js?v=dd388c8899';
+import * as S from './strategies.js?v=d2ed4223ce';
+import { MARKETS, marketName } from './market.js?v=d2ed4223ce';
+import { Chart } from './chart.js?v=d2ed4223ce';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=d2ed4223ce';
+import { assess } from './engine.js?v=d2ed4223ce';
+import { pickBest } from './strength.js?v=d2ed4223ce';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -15,8 +16,9 @@ export function initTrade(app) {
   const { market, pricer, hub } = app;
   const engine = app.engines.manual; // Higher / Lower taps
   const trendEng = app.engines.trend; // Trend Breaker auto-trade
-  const st = { interval: 15, dur: { d: 2, u: 'm' }, showLines: true, lines: [], lineCandles: [], linesAt: null, quotes: null, open: new Map(), autoBusy: false };
+  const st = { interval: 15, dur: { d: 2, u: 'm' }, showLines: true, lines: [], lineCandles: [], linesAt: null, quotes: null, open: new Map(), autoBusy: false, selling: new Set(), strAll: false };
   const chart = new Chart($('chart'), {
+    onClose: (id) => closeTrade(id),
     onDrawingsChange: (list) => { saveDrawings(list); renderDrawList(); $('drawHint').hidden = true; },
   });
   app.chart = chart;
@@ -194,6 +196,7 @@ export function initTrade(app) {
     else if (st.autoOn) note.textContent = trendEng.busy ? 'Trend Breaker: trade open, waiting for the result.' : `Trend Breaker on: watching ${watchCount()}.`;
     else if (trendEng.stopReason && document.body.dataset.page === 'trend') { note.className = 'action-note warn'; note.textContent = trendEng.stopReason; }
     else note.textContent = `${acc.account_type === 'demo' ? 'Demo' : 'Real'} · ${marketName(market.symbol)} · ${durLabel()}`;
+    renderPick();
     hi.disabled = !can || !(both ? q?.both?.ok : q?.hi?.ok);
     lo.disabled = !can || !q?.lo?.ok;
   }
@@ -217,6 +220,65 @@ export function initTrade(app) {
   }
   $('btnHigher').addEventListener('click', () => place('higher'));
   $('btnLower').addEventListener('click', () => place('lower'));
+
+  // ---------- market strength + auto pick ----------
+  const THR_KEY = 'ticklab.pickThr';
+  try { const v = localStorage.getItem(THR_KEY); if (v) $('sThr').value = v; } catch { /* storage off */ }
+  if (!$('sThr').value) $('sThr').value = '70';
+  $('sThr').addEventListener('change', () => { try { localStorage.setItem(THR_KEY, $('sThr').value); } catch { /* storage off */ } renderStrength(); renderChartBar(); });
+  app.pickThreshold = () => Number($('sThr').value) || 70;
+  app.pickBest = (mode = 'with') => pickBest(app.strengths(), app.pickThreshold(), mode);
+  function renderStrength() {
+    if (!['manual', 'auto', 'trend'].includes(document.body.dataset.page)) return;
+    const rows = app.strengths(), thr = app.pickThreshold();
+    const bestSym = rows.find((r) => r.ok && r.dir && r.score >= thr)?.symbol;
+    const shown = st.strAll ? rows : rows.slice(0, 5);
+    $('strList').innerHTML = shown.map((r) => {
+      const cur = r.symbol === market.symbol, up = r.dir === 'higher';
+      return `<li><button type="button" class="str-row${cur ? ' cur' : ''}${r.symbol === bestSym ? ' best' : ''}" data-sym="${r.symbol}" aria-pressed="${cur}" aria-label="${esc(marketName(r.symbol))}: ${r.ok ? `${r.score}% strength, ${up ? 'rising' : 'falling'}` : 'loading'}">
+        <span class="str-name"><span class="str-txt">${esc(marketName(r.symbol).replace('Volatility', 'Vol'))}</span>${r.symbol === bestSym ? '<i class="str-tag">Pick</i>' : ''}</span>
+        <span class="str-bar" aria-hidden="true"><span class="${r.ok ? (up ? 'up' : 'down') : ''}" style="width:${r.ok ? r.score : 0}%"></span><i style="left:${thr}%"></i></span>
+        <span class="str-val ${r.ok ? (up ? 'up' : 'down') : ''}">${r.ok ? `${up ? '▲' : '▼'} ${r.score}%` : '…'}</span>
+      </button></li>`;
+    }).join('');
+    $('strMore').textContent = st.strAll ? 'Show top 5' : `Show all ${rows.length} markets`;
+    $('strMore').setAttribute('aria-expanded', st.strAll);
+  }
+  app.renderStrength = renderStrength;
+  setInterval(() => { if (!document.hidden) { renderStrength(); renderPick(); } }, 2000);
+  $('strMore').addEventListener('click', () => { st.strAll = !st.strAll; renderStrength(); });
+  $('strList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sym]'); if (!b || b.dataset.sym === market.symbol) return;
+    app.changeMarket(b.dataset.sym);
+    renderStrength();
+  });
+  function renderPick() {
+    const p = app.pickBest('with');
+    $('payPick').textContent = p.ok ? `${marketName(p.symbol)} ${p.dir === 'higher' ? '▲ Higher' : '▼ Lower'} · ${p.score}%` : p.best ? `Best ${p.best.score}% · needs ${app.pickThreshold()}%` : 'Scanning…';
+    const btn = $('btnPick');
+    btn.disabled = st.pickBusy || !app.account || app.tradingStatus !== 'open' || (app.account.account_type === 'real' && !app.allowReal) || !p.ok;
+  }
+  // Auto pick: trade the strongest market in its drift's direction, if it reaches the Auto pick level.
+  async function autoPick() {
+    const p = app.pickBest('with');
+    if (!p.ok) { toast('error', esc(p.reason)); return; }
+    st.pickBusy = true; renderPick();
+    try {
+      if (p.symbol !== market.symbol) await app.changeMarket(p.symbol, { stopBots: false });
+      const base = tradeBot(p.dir, p.symbol);
+      const bot = base.kind === 'hl' ? base : { kind: 'hl', dir: p.dir, symbol: p.symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')), stake: num('tStake', 1), count: 1 };
+      engine.log(`Auto pick: ${marketName(p.symbol)} at ${p.score}% strength, buying ${p.dir === 'higher' ? 'Higher' : 'Lower'}.`);
+      const run = engine.runBatch(bot, manualRisk(bot), { manual: true });
+      st.pickBusy = false; renderPick(); // don't lock the button for the whole trade
+      await run;
+    } catch (e) {
+      toast('error', esc(e.message));
+      engine.log(e.message, e.risk ? 'warn' : 'error');
+    } finally {
+      st.pickBusy = false; renderPick(); renderChartBar(); renderTrades();
+    }
+  }
+  $('btnPick').addEventListener('click', autoPick);
 
   // ---------- auto ----------
   const watchSymbols = () => ($('aWatch').checked ? MARKETS.map((m) => m.symbol) : [market.symbol]);
@@ -246,7 +308,7 @@ export function initTrade(app) {
     if (st.autoOn) { trendEng.stop('Trend Breaker stopped. Open trades still settle on their own.'); return; }
     if (app.runningBot()) { toast('error', 'Another bot is running. One bot runs at a time.'); return; }
     const syms = watchSymbols();
-    hub.only(syms.filter((s) => s !== market.symbol));
+    hub.only(syms, 'trend');
     st.autoOn = true;
     trendEng.stopReason = '';
     trendEng.resetMartingale();
@@ -268,7 +330,7 @@ export function initTrade(app) {
     toast('info', `Auto-trade on. Watching ${esc(watchCount())} for a line break.`);
     trendEng.start(trend, autoRisk(tradeBot('higher')), { auto }).finally(() => {
       st.autoOn = false;
-      hub.only([]);
+      hub.only([], 'trend');
       renderAuto(); renderChartBar(); app.renderBots?.();
     });
     app.renderBots?.();
@@ -279,6 +341,8 @@ export function initTrade(app) {
   // ---------- open trades ----------
   function chartTrades() {
     return [...st.open.values()].filter((p) => p.underlying_symbol === market.symbol).map((p) => ({
+      id: p.contract_id, label: NAMES[p.contract_type] || S.contractLabel(p.contract_type, p.barrier),
+      sellable: p.is_valid_to_sell === 1 && !st.selling.has(p.contract_id),
       barrier: p.barrier !== null && p.barrier !== undefined ? Number(p.barrier) : null,
       entry: p.entry_spot ? Number(p.entry_spot) : null, entryEpoch: p.entry_spot_time || p.date_start,
       start: p.date_start, expiry: p.date_expiry, profit: Number(p.profit || 0), now: p.current_spot_time,
@@ -286,7 +350,7 @@ export function initTrade(app) {
     }));
   }
   const NAMES = { HIGHER: 'Higher', LOWER: 'Lower', CALL: 'Higher', PUT: 'Lower', ONETOUCH: 'Touch' }; // match the buttons
-  const BOT_NAMES = { manual: 'Manual', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', lab: 'Digit Lab' };
+  const BOT_NAMES = { manual: 'Manual', auto: 'Auto Trade', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', lab: 'Digit Lab' };
   function renderTrades() {
     const now = Date.now() / 1000;
     const page = document.body.dataset.page;
@@ -300,16 +364,54 @@ export function initTrade(app) {
       const pl = Number(p.profit || 0);
       const left = p.date_expiry ? Math.max(0, Math.round(p.date_expiry - (p.current_spot_time || now))) : null; // Deriv's clock, not the device's
       const name = NAMES[p.contract_type] || S.contractLabel(p.contract_type, p.barrier);
-      return `<li><span class="o-name">${esc(name)} · ${esc(marketName(p.underlying_symbol))}<span class="res open">Open</span></span>
-        <span class="o-pl ${pl >= 0 ? 'pos' : 'neg'}">${signed(pl)}</span>
+      const busy = st.selling.has(p.contract_id), can = p.is_valid_to_sell === 1 && !busy;
+      return `<li class="open-row"><span class="o-name">${esc(name)} · ${esc(marketName(p.underlying_symbol))}<span class="res open">${busy ? 'Closing…' : 'Open'}</span></span>
+        <span class="o-pl ${pl >= 0 ? 'pos' : 'neg'}">${signed(pl)}<button type="button" class="o-close" data-close-id="${p.contract_id}" ${can ? '' : 'disabled'} aria-label="Close ${esc(name)} trade now at ${signed(pl)}" title="${can ? 'Close this trade now' : 'Deriv doesn’t allow selling this contract right now'}">×</button></span>
         <span class="o-sub">Stake ${Number(p.buy_price).toFixed(2)} · pays ${Number(p.payout).toFixed(2)}</span>
         <span class="o-time">${p.tick_count ? `${Math.min(p.tick_stream?.length ?? 0, p.tick_count)}/${p.tick_count} ticks` : left !== null ? `${left}s left` : ''}</span></li>`;
     }).concat(recent.map((t) => `<li class="settled"><span class="o-name">${esc(NAMES[t.type] || t.label)} · ${esc(marketName(t.symbol))}<span class="res ${t.status}">${t.status === 'won' ? 'Won' : 'Lost'}</span></span>
         <span class="o-pl ${t.profit >= 0 ? 'pos' : 'neg'}">${signed(t.profit)}</span>
         <span class="o-sub">Stake ${t.buyPrice.toFixed(2)}${t.label.includes('(sold)') ? ' · sold early' : ''}</span>
         <span class="o-time">${t.time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span></li>`));
-    $('openList').innerHTML = rows.length ? rows.join('') : `<li class="empty">${page === 'manual' ? 'No trades yet. Tap Higher or Lower below.' : 'No trades from this bot yet.'}</li>`;
+    $('openList').innerHTML = rows.length ? rows.join('') : `<li class="empty">${page === 'manual' ? 'No trades yet. Tap Higher, Lower or Auto pick below.' : 'No trades from this bot yet.'}</li>`;
+    $('closeAll').hidden = open.filter((p) => p.is_valid_to_sell === 1).length < 2;
+    $('clearTrades').disabled = !app.txs.some((t) => t.status !== 'open' && clearScope(t.bot));
   }
+  // Manual and the leaderboard clear every bot's history; a bot page clears only its own trades.
+  const clearScope = (bot) => { const pg = document.body.dataset.page; return pg === 'manual' || pg === 'board' || bot === pg; };
+
+  // ---------- close a trade early (the × on the chart and in the list) ----------
+  async function closeTrade(id) {
+    if (st.selling.has(id)) return;
+    const p = st.open.get(id);
+    if (p && p.is_valid_to_sell !== 1) { toast('error', 'Deriv doesn’t allow selling this contract right now. Tick and digit contracts usually run to the end.'); return; }
+    st.selling.add(id);
+    renderTrades(); refreshChart();
+    try {
+      const r = await app.sellContract(id);
+      toast('info', `Closed early for ${Number(r?.sold_for ?? 0).toFixed(2)}.`);
+    } catch (e) {
+      toast('error', `Couldn’t close the trade: ${esc(e.message)}`);
+    } finally {
+      st.selling.delete(id);
+      renderTrades(); refreshChart();
+    }
+  }
+  app.closeTrade = closeTrade;
+  $('openList').addEventListener('click', (e) => { const b = e.target.closest('[data-close-id]'); if (b) closeTrade(Number(b.dataset.closeId)); });
+  $('closeAll').addEventListener('click', () => {
+    const page = document.body.dataset.page;
+    const botOf = new Map(app.txs.map((t) => [t.contractId, t.bot]));
+    [...st.open.values()].filter((p) => p.is_valid_to_sell === 1 && (page === 'manual' || botOf.get(p.contract_id) === page || botOf.get(p.contract_id) === 'manual')).forEach((p) => closeTrade(p.contract_id));
+  });
+  $('clearTrades').addEventListener('click', () => {
+    const pg = document.body.dataset.page;
+    const all = pg === 'manual' || pg === 'board';
+    const name = BOT_NAMES[pg] || 'this bot';
+    if (!confirm(all ? 'Clear every settled trade from every bot? Open trades stay. This can’t be undone.' : `Clear ${name}’s settled trades? Open trades stay. This can’t be undone.`)) return;
+    app.clearHistory(all ? null : pg);
+    toast('info', all ? 'Trade history cleared.' : `${esc(name)} history cleared.`);
+  });
   app.renderTradesList = renderTrades;
 
   // ---------- position banner: always visible while any trade is open ----------

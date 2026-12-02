@@ -18,8 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=dd388c8899">
-<script type="module" src="js/app.js?v=dd388c8899"></script>
+<link rel="stylesheet" href="styles.css?v=d2ed4223ce">
+<script type="module" src="js/app.js?v=d2ed4223ce"></script>
 </head>
 <body data-tab="chart" data-page="manual">
 <a class="skip" href="#main">Skip to trading</a>
@@ -87,6 +87,18 @@
       </div>
     </section>
 
+    <section class="card strength-card" id="strengthCard" aria-labelledby="h-strength" data-pages="manual auto trend">
+      <div class="card-head">
+        <h2 id="h-strength">Market strength</h2>
+        <div class="thr"><label for="sThr">Auto pick at</label>
+          <select id="sThr"><option value="50">50%+</option><option value="60">60%+</option><option value="70" selected>70%+</option><option value="80">80%+</option><option value="90">90%+</option><option value="95">95%+</option></select>
+        </div>
+      </div>
+      <ol class="str-list" id="strList" aria-label="Markets ranked by strength. Tap one to show it on the chart."></ol>
+      <button type="button" class="btn ghost small str-more" id="strMore" aria-expanded="false">Show all markets</button>
+      <p class="fine">Strength is how one-sided the last 20–150 ticks were compared with random noise: 68% is a one standard-deviation move, 95% is two. It describes the past. These indices are random by design, so a strong market is not more likely to keep going; trend signals won about 50% of the time on real Deriv history.</p>
+    </section>
+
     <section class="card trade-card" aria-labelledby="h-trade" data-pages="manual trend">
       <h2 id="h-trade">Trade</h2>
       <div class="chips" role="group" aria-label="How long the trade lasts" id="tDur">
@@ -144,7 +156,7 @@
       <p class="fine">Line breaks don’t predict the next move: in testing on real Deriv history they won about 50% of the time, like a coin flip, against the 51.2% needed to break even. Use demo first.</p>
     </section>
 
-    <section class="card botcard" id="botCardChart" data-pages="scalp" aria-label="Bot settings"></section>
+    <section class="card botcard" id="botCardChart" data-pages="scalp auto" aria-label="Bot settings"></section>
   </div>
 
   <div class="view" id="view-digits" hidden>
@@ -341,8 +353,14 @@
     </section>
   </div>
 
-    <section class="card positions" aria-labelledby="h-open" data-pages="manual trend scalp speed bulk hybrid touch lab">
-      <h2 id="h-open">Trades</h2>
+    <section class="card positions" aria-labelledby="h-open" data-pages="manual auto trend scalp speed bulk hybrid touch lab">
+      <div class="card-head">
+        <h2 id="h-open">Trades</h2>
+        <div class="head-btns">
+          <button type="button" class="btn ghost small" id="closeAll" hidden>Close all</button>
+          <button type="button" class="btn ghost small" id="clearTrades">Clear</button>
+        </div>
+      </div>
       <ul class="open-list" id="openList"><li class="empty">No trades yet. Tap Higher or Lower below.</li></ul>
     </section>
 
@@ -385,6 +403,7 @@
 <div class="actionbar" id="chartBar">
   <div class="actionbar-in hl">
     <p class="action-note" id="chartNote" role="status"></p>
+    <button type="button" class="btn trade pick" id="btnPick" disabled><span>Auto pick</span><small id="payPick">—</small></button>
     <button type="button" class="btn trade up" id="btnHigher" disabled><span>Higher</span><small id="payHigher">—</small></button>
     <button type="button" class="btn trade down" id="btnLower" disabled><span>Lower</span><small id="payLower">—</small></button>
   </div>

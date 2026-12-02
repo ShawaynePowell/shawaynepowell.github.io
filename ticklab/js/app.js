@@ -1,10 +1,11 @@
 // Boot: sockets, market, engine, UI, and the account/connection flow.
-import { DerivSocket, PatAuth, PUBLIC_WS_URL, listAccounts, getOtpUrl } from './api.js?v=dd388c8899';
-import { Market, Pricer, MarketHub } from './market.js?v=dd388c8899';
-import { Engine } from './engine.js?v=dd388c8899';
-import { initUI } from './ui.js?v=dd388c8899';
-import { initTrade } from './trade.js?v=dd388c8899';
-import { initBots } from './bots.js?v=dd388c8899';
+import { DerivSocket, PatAuth, PUBLIC_WS_URL, listAccounts, getOtpUrl } from './api.js?v=d2ed4223ce';
+import { Market, Pricer, MarketHub, MARKETS } from './market.js?v=d2ed4223ce';
+import { rankStrength } from './strength.js?v=d2ed4223ce';
+import { Engine } from './engine.js?v=d2ed4223ce';
+import { initUI } from './ui.js?v=d2ed4223ce';
+import { initTrade } from './trade.js?v=d2ed4223ce';
+import { initBots } from './bots.js?v=d2ed4223ce';
 
 const AUTH_KEY = 'ticklab.auth'; // sessionStorage only: gone when the tab closes
 const MARKET_KEY = 'ticklab.market';
@@ -35,7 +36,7 @@ app.market = new Market(publicSocket);
 app.pricer = new Pricer(publicSocket);
 app.hub = new MarketHub(publicSocket);
 // One engine per bot, all sharing one trade history (each trade is tagged with its bot).
-export const BOT_IDS = ['manual', 'trend', 'scalp', 'speed', 'bulk', 'hybrid', 'touch', 'lab'];
+export const BOT_IDS = ['manual', 'auto', 'trend', 'scalp', 'speed', 'bulk', 'hybrid', 'touch', 'lab'];
 const TX_KEY = 'ticklab.txs.v1';
 const sharedTxs = [];
 try {
@@ -66,13 +67,40 @@ const engineOpts = (botId) => ({
 app.engines = Object.fromEntries(BOT_IDS.map((id) => [id, new Engine(engineOpts(id))]));
 app.engine = app.engines.lab; // the Digit Lab page (ui.js) and the shared Results panel
 app.txs = sharedTxs;
-app.clearHistory = () => { sharedTxs.length = 0; saveTxs(); app.renderResults?.(); app.renderBots?.(); };
+// Clear settled trades (all, or one bot's). Open trades stay: they still settle and report.
+app.clearHistory = (bot = null) => {
+  for (let i = sharedTxs.length - 1; i >= 0; i--) {
+    const t = sharedTxs[i];
+    if (t.status !== 'open' && (!bot || t.bot === bot)) sharedTxs.splice(i, 1);
+  }
+  saveTxs(); app.renderResults?.(); app.renderBots?.();
+};
+// Close an open contract early: sell it back to Deriv at the market price.
+app.sellContract = async (contractId) => {
+  const sock = app.tradingStatus === 'open' ? app.trading : null;
+  if (!sock) throw new Error('Trading connection isn’t open.');
+  const r = await sock.send({ sell: contractId, price: 0 });
+  app.engine.log(`Closed contract ${contractId} early for ${Number(r.sell?.sold_for ?? 0).toFixed(2)}.`, 'warn');
+  return r.sell;
+};
+// Strength of every market (how one-sided its recent ticks were). The scanner streams them while a page needs it.
+app.scanOn = false;
+app.setScan = (on) => {
+  if (on === app.scanOn) return;
+  app.scanOn = on;
+  app.hub.only(on ? MARKETS.map((m) => m.symbol) : [], 'scan');
+};
+app.strengths = () => rankStrength(MARKETS.map(({ symbol }) => {
+  const m = symbol === app.market.symbol ? app.market : app.hub.markets.get(symbol);
+  return { symbol, quotes: m ? m.quotes.slice(-400) : [] };
+}));
 app.runningBot = () => BOT_IDS.find((id) => app.engines[id].running) || null;
 app.stopAll = (reason) => BOT_IDS.forEach((id) => app.engines[id].running && app.engines[id].stop(reason));
 
 app.setMarket = (symbol) => {
   try { localStorage.setItem(MARKET_KEY, symbol); } catch { /* storage off */ }
   app.pricer.clear();
+  app.hub.setExclude(symbol);
   return app.market.setSymbol(symbol);
 };
 
