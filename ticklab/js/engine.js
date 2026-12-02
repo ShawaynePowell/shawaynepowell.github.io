@@ -1,7 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=08c587c511';
-import { takeProfitFor } from './accu.js?v=08c587c511';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=08c587c511';
+import * as S from './strategies.js?v=2b2c78cbef';
+import { takeProfitFor } from './accu.js?v=2b2c78cbef';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=2b2c78cbef';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -84,8 +84,8 @@ export async function assess({ bot, risk, pricer, market, currency }) {
     const [tu, td, nu, nd] = await Promise.all([
       pricer.price({ ...base, contract_type: 'ONETOUCH', barrier: up }),
       pricer.price({ ...base, contract_type: 'ONETOUCH', barrier: dn }),
-      pricer.price({ ...base, contract_type: 'NOTOUCH', barrier: up }),
-      pricer.price({ ...base, contract_type: 'NOTOUCH', barrier: dn }),
+      pricer.price({ ...base, contract_type: 'NOTOUCH', barrier: up, ttl: 60_000 }), // only used to read the margin
+      pricer.price({ ...base, contract_type: 'NOTOUCH', barrier: dn, ttl: 60_000 }),
     ]);
     const err = tu.error || td.error;
     if (err) return { ok: false, reason: err };

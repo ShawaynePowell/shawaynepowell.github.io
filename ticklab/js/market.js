@@ -1,5 +1,5 @@
 // Live ticks, last-digit statistics, volatility estimate and quote helpers (public socket, no auth).
-import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=08c587c511';
+import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=2b2c78cbef';
 
 export const MARKETS = [
   { symbol: 'R_10', name: 'Volatility 10' },
@@ -102,13 +102,43 @@ export class Market {
  * Price one contract on the public socket. Returns { ask, payout, R } or { error }.
  * Digit prices on these indices don't stream (they are constant), so we cache them briefly.
  */
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const isRateLimit = (e) => e?.code === 'RateLimit' || /rate limit/i.test(e?.message || '');
+
 export class Pricer {
   constructor(socket) {
     this.socket = socket;
     this.cache = new Map();
     this.ttl = 60_000;
+    this.sent = [];
+    this.blockedUntil = 0;
+    this.perMin = globalThis.__mock ? Infinity : 50; // Deriv allows about 80 price requests a minute; keep well under it
+    this.windowMs = 60_000;
+    this.coolMs = 30_000;
   }
   key(p) { return JSON.stringify(p); }
+  /** Wait for a free slot under the per-minute price limit (and out of any cool-down after Deriv refused). */
+  async slot() {
+    for (;;) {
+      const now = Date.now();
+      if (this.blockedUntil > now) { await wait(this.blockedUntil - now); continue; }
+      this.sent = this.sent.filter((t) => now - t < this.windowMs);
+      if (this.sent.length < this.perMin) { this.sent.push(now); return; }
+      await wait(this.sent[0] + this.windowMs - now + 5);
+    }
+  }
+  /** Send a price request through the limiter. If Deriv still says the limit was reached, cool down and retry. */
+  async ask(params) {
+    for (let tries = 0; ; tries++) {
+      await this.slot();
+      try {
+        return await this.socket.send(params);
+      } catch (e) {
+        if (!isRateLimit(e) || tries >= 2) throw isRateLimit(e) ? Object.assign(new Error('Deriv’s price limit was reached. Prices pause for a minute, then carry on.'), { code: 'RateLimit' }) : e;
+        this.blockedUntil = Date.now() + this.coolMs * (tries + 1);
+      }
+    }
+  }
   async price({ symbol, contract_type, barrier, duration, unit = 't', stake, currency, ttl }) {
     const params = {
       proposal: 1, amount: Number(stake), basis: 'stake', contract_type, currency: currency || 'USD',
@@ -120,7 +150,7 @@ export class Pricer {
     const hit = this.cache.get(k);
     if (hit && Date.now() - hit.at < (ttl ?? (isTouch ? 7_000 : this.ttl))) return hit.value;
     try {
-      const r = await this.socket.send(params);
+      const r = await this.ask(params);
       const value = { ask: r.proposal.ask_price, payout: r.proposal.payout, R: payoutRatio(r.proposal.payout, r.proposal.ask_price) };
       this.cache.set(k, { at: Date.now(), value });
       return value;
@@ -134,7 +164,7 @@ export class Pricer {
     const k = this.key(params), hit = this.cache.get(k);
     if (hit && Date.now() - hit.at < this.ttl) return hit.value;
     try {
-      const r = await this.socket.send(params);
+      const r = await this.ask(params);
       const value = { ask: r.proposal.ask_price, commission: Number(r.proposal.commission || 0) };
       this.cache.set(k, { at: Date.now(), value });
       return value;
@@ -152,7 +182,7 @@ export class Pricer {
     try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* storage off */ }
     if (saved[k] && Date.now() - saved[k].at < 86_400_000) return saved[k];
     try {
-      const r = await this.socket.send({ proposal: 1, amount: 10, basis: 'stake', contract_type: 'ACCU', currency: 'USD', growth_rate: g, underlying_symbol: symbol });
+      const r = await this.ask({ proposal: 1, amount: 10, basis: 'stake', contract_type: 'ACCU', currency: 'USD', growth_rate: g, underlying_symbol: symbol });
       const d = r.proposal.contract_details || {};
       const frac = Number(d.tick_size_barrier);
       if (!(frac > 0)) return null;

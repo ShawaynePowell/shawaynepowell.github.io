@@ -1,11 +1,11 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=08c587c511';
-import { marketName } from './market.js?v=08c587c511';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=08c587c511';
-import { triggerMatches, hybridCheck } from './strategies.js?v=08c587c511';
-import { MARKETS } from './market.js?v=08c587c511';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=08c587c511';
-import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=08c587c511';
+import * as S from './strategies.js?v=2b2c78cbef';
+import { marketName } from './market.js?v=2b2c78cbef';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=2b2c78cbef';
+import { triggerMatches, hybridCheck } from './strategies.js?v=2b2c78cbef';
+import { MARKETS } from './market.js?v=2b2c78cbef';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=2b2c78cbef';
+import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=2b2c78cbef';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -198,12 +198,12 @@ export function initBots(app) {
   // ---------- Touch Hunter auto: which market pays the most for the same pair ----------
   // Lines sit the same number of tick spreads away on every market, so the true chance of a touch is about
   // the same everywhere; the market whose two touches pay the most is where Deriv's cut is smallest.
-  // Rankings are reused for a minute to stay well inside Deriv's rate limit.
+  // Rankings are reused for two minutes to stay well inside Deriv's rate limit.
   st.touchScan = null;
   let touchBusy = null;
   function touchScan(c) {
     const key = `${c.mult}:${c.ticks}`;
-    if (st.touchScan && st.touchScan.key === key && Date.now() - st.touchScan.at < 60_000) return Promise.resolve(st.touchScan.rows);
+    if (st.touchScan && st.touchScan.key === key && Date.now() - st.touchScan.at < 120_000) return Promise.resolve(st.touchScan.rows);
     if (touchBusy) return touchBusy;
     touchBusy = (async () => {
       const rows = [];
@@ -450,7 +450,8 @@ export function initBots(app) {
     renderOdds();
     renderBotBar();
   }
-  setInterval(() => { if (!document.hidden && SCHEMA[st.page]) priceNow(); }, 15000);
+  // A running bot prices every trade itself, so its card only refreshes when settings change (saves Deriv's price limit).
+  setInterval(() => { if (!document.hidden && SCHEMA[st.page] && !app.engines[st.page]?.running) priceNow(); }, 15000);
 
   function renderOdds() {
     const id = st.page, a = st.odds[id], box = $('botOdds'), worst = $('botWorst');

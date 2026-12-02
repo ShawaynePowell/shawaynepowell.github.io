@@ -1,8 +1,8 @@
 // Rendering and events. Reads state from the app/engine, never talks to Deriv directly.
-import * as S from './strategies.js?v=08c587c511';
-import { ApiError } from './api.js?v=08c587c511';
-import { MARKETS } from './market.js?v=08c587c511';
-import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=08c587c511';
+import * as S from './strategies.js?v=2b2c78cbef';
+import { ApiError } from './api.js?v=2b2c78cbef';
+import { MARKETS } from './market.js?v=2b2c78cbef';
+import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=2b2c78cbef';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fallback = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fallback; };
@@ -286,7 +286,8 @@ export function initUI(app) {
   function debouncedRefresh() { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => { refreshAssessments(); renderWorst(); }, 350); }
   setInterval(() => { if (!document.hidden && digitsOpen()) refreshAssessments(); }, 20_000);
   // The Digits tab only prices while it's open, to stay inside Deriv's 80-a-minute price limit.
-  function digitsOpen() { return document.body.dataset.tab === 'digits'; }
+  // Only Digit Lab itself counts: Speedbot, Bulk Trader, Digit Hybrid and Touch Hunter share its screen but not its setups.
+  function digitsOpen() { return document.body.dataset.tab === 'digits' && (document.body.dataset.page || 'lab') === 'lab'; }
   app.onDigitsShown = () => {
     if (ui.stale || !ui.finderRows) { ui.stale = false; refreshAssessments(); runFinder(); }
     renderWorst();
