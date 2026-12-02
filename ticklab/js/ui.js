@@ -1,7 +1,8 @@
 // Rendering and events. Reads state from the app/engine, never talks to Deriv directly.
-import * as S from './strategies.js';
-import { MARKETS } from './market.js';
-import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js';
+import * as S from './strategies.js?v=dd388c8899';
+import { ApiError } from './api.js?v=dd388c8899';
+import { MARKETS } from './market.js?v=dd388c8899';
+import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=dd388c8899';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fallback = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fallback; };
@@ -665,7 +666,10 @@ export function initUI(app) {
       $('token').value = '';
       $('connectDialog').close();
     } catch (ex) {
-      err.textContent = `Deriv said: ${ex.message}${ex.status === 401 || ex.status === 403 ? ' Check the App ID and that the token has the trade scope.' : ''}`;
+      // Only errors that came back from Deriv are labelled as Deriv's; anything else is TickLab's own.
+      err.textContent = ex instanceof ApiError
+        ? `Deriv said: ${ex.message}${ex.status === 401 || ex.status === 403 ? ' Check the App ID and that the token has the trade scope.' : ''}`
+        : `TickLab hit a problem while connecting (${ex.message}). Reload the page and try again.`;
       err.hidden = false;
     } finally {
       $('connectBtn').disabled = false;

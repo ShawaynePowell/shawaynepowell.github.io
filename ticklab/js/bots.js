@@ -1,8 +1,8 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js';
-import { marketName } from './market.js';
-import { assess, TOUCH_MULTIPLES } from './engine.js';
-import { triggerMatches, hybridCheck } from './strategies.js';
+import * as S from './strategies.js?v=dd388c8899';
+import { marketName } from './market.js?v=dd388c8899';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=dd388c8899';
+import { triggerMatches, hybridCheck } from './strategies.js?v=dd388c8899';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
