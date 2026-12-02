@@ -1,10 +1,10 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=c9eae13caa';
-import { marketName } from './market.js?v=c9eae13caa';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=c9eae13caa';
-import { triggerMatches, hybridCheck } from './strategies.js?v=c9eae13caa';
-import { MARKETS } from './market.js?v=c9eae13caa';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=c9eae13caa';
+import * as S from './strategies.js?v=074039622e';
+import { marketName } from './market.js?v=074039622e';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=074039622e';
+import { triggerMatches, hybridCheck } from './strategies.js?v=074039622e';
+import { MARKETS } from './market.js?v=074039622e';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=074039622e';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,7 +27,7 @@ const ICON = {
 
 export const BOTS = [
   { id: 'manual', name: 'Manual', color: '#8FD3FF', page: 'chart', bar: 'hl', desc: 'You choose the direction: Buy Up or Sell Down. Until TP / SL keeps the trade open until your take profit or stop loss; Fixed time ends it after 1 tick to 5 minutes. Auto pick chooses by market strength instead.' },
-  { id: 'auto', name: 'Auto Trade', color: '#B48CFF', page: 'chart', bar: 'bot', generic: true, desc: 'Scans every market’s strength each second. When the strongest reaches your Auto pick level, it shows that market on the chart and trades Rise/Fall with (or against) its drift.' },
+  { id: 'auto', name: 'Auto Trade', color: '#B48CFF', page: 'chart', bar: 'bot', generic: true, desc: 'Checks every market each second. When one is moving strongly one way (90%+ strength), it switches the chart there and trades that way. It starts at your starting stake, puts half of its winnings into the next stake, and stops when the run is up or down by your limits.' },
   { id: 'trend', name: 'Trend Breaker', color: '#C8F169', page: 'chart', bar: 'bot', desc: 'Draws support and resistance from swing points and trades when a candle closes through one. Works on 1-tick candles too.' },
   { id: 'scalp', name: 'Tick Scalper', color: '#FFB547', page: 'chart', bar: 'bot', generic: true, desc: 'Watches every tick. After a run of ticks in one direction, it buys a short Rise or Fall, with the run or against it.' },
   { id: 'speed', name: 'Speedbot', color: '#FF7AA8', page: 'digits', bar: 'bot', generic: true, desc: 'Buys one digit contract each time the latest tick matches your trigger, then waits for the result.' },
@@ -45,8 +45,9 @@ const digits = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => [String(a +
 const noBarrier = (c) => c.contract === 'DIGITEVEN' || c.contract === 'DIGITODD';
 const RISK = (two) => [
   { id: 'dailyLoss', label: 'Stop if down today by', type: 'number', value: 20, min: 0, step: 1, adv: true },
-  { id: 'takeProfit', label: 'Profit target (this run)', type: 'number', value: 20, min: 0, step: 1, adv: true },
-  { id: 'maxLoss', label: 'Stop after losing (this run)', type: 'number', value: 20, min: 0, step: 1, adv: true },
+  { id: 'takeProfit', label: 'Stop when up by (this run)', type: 'number', value: 20, min: 0, step: 1 },
+  { id: 'maxLoss', label: 'Stop when down by (this run)', type: 'number', value: 20, min: 0, step: 1 },
+  { id: 'grow', label: 'Start small: put half of this run’s winnings into the next stake', type: 'switch', value: true },
   { id: 'maxStake', label: 'Max stake per trade', type: 'number', value: 50, min: 0, step: 1, adv: true },
   { id: 'pause', label: 'Wait between trades, s', type: 'number', value: 1, min: 0, step: 0.5, adv: true },
   { id: 'martingale', label: 'Martingale: raise the stake after a loss', type: 'switch', value: false, adv: true },
@@ -59,22 +60,22 @@ const DURS = [['1t', '1 tick'], ['3t', '3 ticks'], ['5t', '5 ticks'], ['10t', '1
 const parseDur = (v) => { const m = /^(\d+)([tsm])$/.exec(v) || [0, 5, 't']; return [+m[1], m[2]]; };
 const SCHEMA = {
   auto: [
-    { id: 'level', label: 'Only trade at strength', type: 'select', value: '90', options: [['70', '70%+'], ['80', '80%+'], ['85', '85%+'], ['90', '90%+'], ['95', '95%+'], ['98', '98%+']] },
-    { id: 'hold', label: 'Signal must hold for', type: 'select', value: '3', options: [['1', '1 second'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']] },
-    { id: 'mode', label: 'Trade', type: 'select', value: 'with', options: [['with', 'With the drift'], ['against', 'Against the drift']] },
+    { id: 'level', label: 'Only trade at strength', type: 'select', value: '90', adv: true, options: [['70', '70%+'], ['80', '80%+'], ['85', '85%+'], ['90', '90%+'], ['95', '95%+'], ['98', '98%+']] },
+    { id: 'hold', label: 'Signal must hold for', type: 'select', value: '3', adv: true, options: [['1', '1 second'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']] },
+    { id: 'mode', label: 'Trade', type: 'select', value: 'with', adv: true, options: [['with', 'With the drift'], ['against', 'Against the drift']] },
     { id: 'ctype', label: 'Trade type', type: 'select', value: 'rf', options: [['rf', 'Fixed time (Rise/Fall)'], ['mult', 'Until TP / SL (Multiplier)']] },
     { id: 'dur', label: 'Trade length', type: 'select', value: '5t', options: DURS, show: (c) => c.ctype !== 'mult' },
     { id: 'mtp', label: 'Take profit', type: 'number', value: 5, min: 0.1, step: 1, show: (c) => c.ctype === 'mult' },
     { id: 'msl', label: 'Stop loss', type: 'number', value: 5, min: 0.1, step: 1, show: (c) => c.ctype === 'mult' },
     { id: 'mmult', label: 'Multiplier', type: 'select', value: '0', options: [['0', 'Lowest (cheapest, slowest)'], ['1', '2nd lowest'], ['2', 'Middle'], ['3', '2nd highest'], ['4', 'Highest (fastest, dearest)']], show: (c) => c.ctype === 'mult' },
-    { id: 'markets', label: 'Markets to trade', type: 'select', value: 'all', options: [['best3', 'Best 3 in Market fit'], ['fit', 'Only Market fit passes'], ['all', 'All markets']] },
-    { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
+    { id: 'markets', label: 'Markets to trade', type: 'select', value: 'all', adv: true, options: [['best3', 'Best 3 in Market fit'], ['fit', 'Only Market fit passes'], ['all', 'All markets']] },
+    { id: 'stake', label: 'Starting stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
     ...RISK(false),
   ],
   scalp: [
-    { id: 'run', label: 'Ticks in a row', type: 'select', value: '4', options: digits(1, 6) },
-    { id: 'mode', label: 'Then buy', type: 'select', value: 'with', options: [['with', 'With the run'], ['against', 'Against the run']] },
-    { id: 'ticks', label: 'Trade length', type: 'select', value: '5', options: [['1', '1 tick'], ['2', '2 ticks'], ['3', '3 ticks'], ['5', '5 ticks']] },
+    { id: 'run', label: 'Ticks in a row', type: 'select', value: '4', adv: true, options: digits(1, 6) },
+    { id: 'mode', label: 'Then buy', type: 'select', value: 'with', adv: true, options: [['with', 'With the run'], ['against', 'Against the run']] },
+    { id: 'ticks', label: 'Trade length', type: 'select', value: '5', adv: true, options: [['1', '1 tick'], ['2', '2 ticks'], ['3', '3 ticks'], ['5', '5 ticks']] },
     { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
     ...RISK(false),
   ],
@@ -178,7 +179,7 @@ export function initBots(app) {
     return {
       martingale: !!c.martingale, maxSteps: Math.max(1, Math.round(+c.steps || 1)), multiplier: Math.max(1, +c.mult || 2), extra: Math.max(0, +c.extra || 0),
       maxStake: Math.max(0, +c.maxStake || 0), dailyLoss: Math.max(0, +c.dailyLoss || 0), takeProfit: Math.max(0, +c.takeProfit || 0), maxLoss: Math.max(0, +c.maxLoss || 0),
-      pauseMs: Math.max(0, +c.pause || 0) * 1000, stopOnBust: true,
+      pauseMs: Math.max(0, +c.pause || 0) * 1000, stopOnBust: true, grow: !!c.grow,
     };
   }
 
@@ -260,11 +261,12 @@ export function initBots(app) {
     const wasOpen = host.querySelector('details')?.open;
     host.innerHTML = `
       <h2 class="sr-only">${esc(botById(id).name)} settings</h2>
-      <div class="fields two">${nums(main)}</div>
+      <div class="fields two">${nums(main)}</div>${sw(main)}
       <div class="bot-live" id="botLive"></div>
       <p class="odds-line" id="botOdds" aria-live="polite"></p>
-      <details class="more"${wasOpen ? ' open' : ''}><summary>Limits and martingale</summary>
+      <details class="more"${wasOpen ? ' open' : ''}><summary>More settings</summary>
         <div class="fields two">${nums(adv)}</div>${sw(adv)}
+        <button type="button" class="btn ghost small" data-reset-cfg>Use recommended settings</button>
         <div class="worst" id="botWorst"></div>
       </details>`;
     renderOdds();
@@ -285,7 +287,18 @@ export function initBots(app) {
     renderBotBar();
     priceSoon();
   }
-  ['botCardChart', 'botCardDigits'].forEach((h) => { $(h).addEventListener('input', onCfgInput); $(h).addEventListener('change', onCfgInput); });
+  ['botCardChart', 'botCardDigits'].forEach((h) => {
+    $(h).addEventListener('input', onCfgInput); $(h).addEventListener('change', onCfgInput);
+    $(h).addEventListener('click', (e) => {
+      if (!e.target.closest('[data-reset-cfg]')) return;
+      const id = st.page;
+      st.cfg[id] = { ...Object.fromEntries(SCHEMA[id].map((f) => [f.id, f.value])), _v: 2 };
+      saveCfg(id);
+      if (id === 'auto') app.setPickThreshold(st.cfg.auto.level);
+      renderCard(); renderStage(); renderBotBar(); priceSoon();
+      app.toast?.('info', `${esc(botById(id).name)} is back on the recommended settings.`);
+    });
+  });
 
   // ---------- odds + worst case ----------
   let priceTimer = 0;
@@ -551,9 +564,9 @@ export function initBots(app) {
       }
     };
     bump('maxStake', cost, 'Max stake per trade');
-    bump('maxLoss', cost * 3, 'Stop after losing (this run)');
+    bump('maxLoss', cost * 3, 'Stop when down by (this run)');
     bump('dailyLoss', cost * 5, 'Stop if down today by');
-    if (raised.length) app.toast?.('info', `To fit a ${cost.toFixed(2)} stake, raised ${raised.map(esc).join(', ')}. Change them under Limits and martingale.`);
+    if (raised.length) app.toast?.('info', `To fit a ${cost.toFixed(2)} stake, raised ${raised.map(esc).join(', ')}. You can change them in the settings.`);
   }
 
   /** A stake that the bot's own limits would refuse, caught before Start instead of at the first trade. */
@@ -561,9 +574,9 @@ export function initBots(app) {
     const c = st.cfg[id];
     if (!c || c.stake === undefined) return null;
     const cost = (+c.stake || 0) * (id === 'bulk' ? Math.max(1, Math.round(+c.count || 1)) : 1);
-    const where = ' Change it under “Limits and martingale” below, or lower the stake.';
+    const where = ' Change it in the settings, or lower the stake.';
     if (+c.maxStake > 0 && cost > +c.maxStake) return `Each trade stakes ${cost.toFixed(2)}, above “Max stake per trade” (${(+c.maxStake).toFixed(2)}).${where}`;
-    if (+c.maxLoss > 0 && cost > +c.maxLoss) return `Each trade stakes ${cost.toFixed(2)}, above “Stop after losing (this run)” (${(+c.maxLoss).toFixed(2)}).${where}`;
+    if (+c.maxLoss > 0 && cost > +c.maxLoss) return `Each trade stakes ${cost.toFixed(2)}, above “Stop when down by (this run)” (${(+c.maxLoss).toFixed(2)}).${where}`;
     if (+c.dailyLoss > 0) {
       const left = +c.dailyLoss + Math.min(0, app.engines[id].todayPL);
       if (cost > left + 1e-9) return left <= 0
@@ -649,8 +662,8 @@ export function initBots(app) {
   $('board').addEventListener('click', (e) => {
     const g = e.target.closest('[data-goto]'); if (g) { setPage(g.dataset.goto); return; }
     if (e.target.id === 'clearHist') {
-      app.ask('Clear all trade history?', 'Every bot’s settled trades will be removed from this device. Open trades stay. This can’t be undone.', 'Clear')
-        .then((ok) => ok && app.clearHistory());
+      app.clearHistory();
+      app.toast?.('info', 'Trade history cleared.');
     }
   });
 

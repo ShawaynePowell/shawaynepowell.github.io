@@ -1,11 +1,11 @@
 // Boot: sockets, market, engine, UI, and the account/connection flow.
-import { DerivSocket, PatAuth, PUBLIC_WS_URL, listAccounts, getOtpUrl } from './api.js?v=c9eae13caa';
-import { Market, Pricer, MarketHub, MARKETS } from './market.js?v=c9eae13caa';
-import { rankStrength } from './strength.js?v=c9eae13caa';
-import { Engine } from './engine.js?v=c9eae13caa';
-import { initUI } from './ui.js?v=c9eae13caa';
-import { initTrade } from './trade.js?v=c9eae13caa';
-import { initBots } from './bots.js?v=c9eae13caa';
+import { DerivSocket, PatAuth, PUBLIC_WS_URL, listAccounts, getOtpUrl } from './api.js?v=074039622e';
+import { Market, Pricer, MarketHub, MARKETS } from './market.js?v=074039622e';
+import { rankStrength } from './strength.js?v=074039622e';
+import { Engine } from './engine.js?v=074039622e';
+import { initUI } from './ui.js?v=074039622e';
+import { initTrade } from './trade.js?v=074039622e';
+import { initBots } from './bots.js?v=074039622e';
 
 const AUTH_KEY = 'ticklab.auth'; // sessionStorage only: gone when the tab closes
 const MARKET_KEY = 'ticklab.market';
@@ -68,10 +68,12 @@ app.engines = Object.fromEntries(BOT_IDS.map((id) => [id, new Engine(engineOpts(
 app.engine = app.engines.lab; // the Digit Lab page (ui.js) and the shared Results panel
 app.txs = sharedTxs;
 // Clear settled trades (all, or one bot's). Open trades stay: they still settle and report.
-app.clearHistory = (bot = null) => {
+// which: null = every bot, a bot id, or a function (bot id) → true to clear.
+app.clearHistory = (which = null) => {
+  const hit = typeof which === 'function' ? which : (b) => !which || b === which;
   for (let i = sharedTxs.length - 1; i >= 0; i--) {
     const t = sharedTxs[i];
-    if (t.status !== 'open' && (!bot || t.bot === bot)) sharedTxs.splice(i, 1);
+    if (t.status !== 'open' && hit(t.bot)) sharedTxs.splice(i, 1);
   }
   saveTxs(); app.renderResults?.(); app.renderBots?.();
 };

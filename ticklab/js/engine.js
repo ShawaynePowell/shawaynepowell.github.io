@@ -1,6 +1,6 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=c9eae13caa';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=c9eae13caa';
+import * as S from './strategies.js?v=074039622e';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=074039622e';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -246,12 +246,17 @@ export class Engine {
 
   resetMartingale() { this.m = { step: 0, lossSoFar: 0 }; }
 
+  /** The stake for the next trade: your base stake, plus (with "start small") a share of this run's profit. */
+  baseStake(stake, risk) {
+    return S.growStake(stake, this.running ? this.runPL : 0, risk.grow ? 0.5 : 0, risk.maxStake || 0);
+  }
+
   /** Turn a bot setup into concrete legs for the current martingale step. */
   async planBatch(bot, risk) {
     const currency = this.getAccount()?.currency || 'USD';
     const symbol = this.market.symbol;
     if (bot.kind === 'digit' || bot.kind === 'speed') {
-      const stake = risk.martingale ? S.martingaleStake(bot.stake, risk.multiplier, this.m.step) : Math.max(bot.stake, S.MIN_STAKE);
+      const stake = risk.martingale ? S.martingaleStake(this.baseStake(bot.stake, risk), risk.multiplier, this.m.step) : Math.max(this.baseStake(bot.stake, risk), S.MIN_STAKE);
       const count = bot.kind === 'speed' ? 1 : bot.count || 1;
       const leg = { contract_type: bot.contract_type, barrier: bot.barrier, duration: bot.duration || 1, stake, symbol, currency };
       return { ok: true, legs: Array.from({ length: count }, () => ({ ...leg })), cost: S.round2(stake * count) };
@@ -259,7 +264,7 @@ export class Engine {
     if (bot.kind === 'mult') {
       const m = this.marketFor(bot.symbol || symbol);
       if (!(bot.multiplier > 0)) return { ok: false, reason: 'Multipliers aren’t offered on this market.' };
-      const stake = risk.martingale ? S.martingaleStake(bot.stake, risk.multiplier, this.m.step) : bot.stake;
+      const stake = risk.martingale ? S.martingaleStake(this.baseStake(bot.stake, risk), risk.multiplier, this.m.step) : this.baseStake(bot.stake, risk);
       const ct = bot.dir === 'lower' ? 'MULTDOWN' : 'MULTUP';
       const leg = { contract_type: ct, multiplier: bot.multiplier, tpAmount: bot.tp || 0, slAmount: Math.min(bot.sl || 0, stake), stake, symbol: m.symbol, currency, label: `${ct === 'MULTUP' ? 'Up' : 'Down'} ×${bot.multiplier}` };
       return { ok: true, legs: [leg], cost: S.round2(stake) };
@@ -269,7 +274,7 @@ export class Engine {
       const c = hlContract(bot.dir, bot.offset, m.pip);
       const d = durationProblem(c.ct, bot.duration, bot.unit);
       if (d) return { ok: false, reason: d };
-      const stake = risk.martingale ? S.martingaleStake(bot.stake, risk.multiplier, this.m.step) : Math.max(bot.stake, S.MIN_STAKE);
+      const stake = risk.martingale ? S.martingaleStake(this.baseStake(bot.stake, risk), risk.multiplier, this.m.step) : Math.max(this.baseStake(bot.stake, risk), S.MIN_STAKE);
       const count = Math.max(1, bot.count || 1);
       const leg = { contract_type: c.ct, barrier: c.barrier, duration: bot.duration, unit: bot.unit, stake, symbol: m.symbol, currency, tp: bot.tp || 0 };
       return { ok: true, legs: Array.from({ length: count }, () => ({ ...leg })), cost: S.round2(stake * count) };
@@ -435,7 +440,9 @@ export class Engine {
         else if (poc.status === 'sold') tx.label += ' (sold)';
         tx.payout = Number(poc.payout ?? tx.payout);
         tx.entry = poc.entry_spot ?? '';
-        tx.exit = poc.exit_spot ?? '';
+        tx.exit = poc.exit_spot ?? poc.sell_spot ?? poc.current_spot ?? '';
+        tx.entryTime = Number(poc.entry_spot_time || poc.date_start || 0);
+        tx.exitTime = Number(poc.exit_spot_time || poc.sell_spot_time || poc.sell_time || poc.current_spot_time || 0);
         this.onTrade?.('settled', tx);
       } catch (e) {
         tx.status = 'unknown';

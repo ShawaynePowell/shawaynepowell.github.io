@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=c9eae13caa';
-import { MARKETS, marketName } from './market.js?v=c9eae13caa';
-import { Chart } from './chart.js?v=c9eae13caa';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=c9eae13caa';
-import { assess } from './engine.js?v=c9eae13caa';
-import { pickBest } from './strength.js?v=c9eae13caa';
+import * as S from './strategies.js?v=074039622e';
+import { MARKETS, marketName } from './market.js?v=074039622e';
+import { Chart } from './chart.js?v=074039622e';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=074039622e';
+import { assess } from './engine.js?v=074039622e';
+import { pickBest } from './strength.js?v=074039622e';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -61,6 +61,7 @@ export function initTrade(app) {
 
   const chart = new Chart($('chart'), {
     onClose: (id) => closeTrade(id),
+    onChip: (t) => { if (t.away && t.symbol) app.changeMarket(t.symbol, { stopBots: false }); },
     onDrawingsChange: (list) => { saveDrawings(list); renderDrawList(); $('drawHint').hidden = true; },
   });
   app.chart = chart;
@@ -87,7 +88,10 @@ export function initTrade(app) {
       pill.textContent = status;
       pill.className = 'pill' + (/Below support/.test(status) ? ' down' : /Above resistance/.test(status) ? ' up' : '');
     }
-    chart.setData({ mode: 'candles', candles, interval: gap, pip: market.pip, lines: st.showLines ? st.lines : [], lineCandles: st.lineCandles, trades: chartTrades() });
+    // the last few finished trades on this market stay marked (entry → exit, won or lost)
+    const done = app.txs.filter((t) => t.symbol === market.symbol && (t.status === 'won' || t.status === 'lost') && t.exitTime).slice(0, 8)
+      .map((t) => ({ entryTime: t.entryTime, exitTime: t.exitTime, entry: Number(t.entry), exit: Number(t.exit), profit: t.profit }));
+    chart.setData({ mode: 'candles', candles, interval: gap, pip: market.pip, lines: st.showLines ? st.lines : [], lineCandles: st.lineCandles, trades: chartTrades(), done });
   }
   market.on((type) => {
     if (type === 'reset') { st.linesAt = null; st.lines = []; chart.setDrawings(loadDrawings()); renderDrawList(); }
@@ -397,9 +401,11 @@ export function initTrade(app) {
 
   // ---------- Manual session: trade until the profit target or the amount at risk is reached ----------
   const SS_KEY = 'ticklab.session';
-  try { const v = JSON.parse(localStorage.getItem(SS_KEY) || '{}'); ['ssRisk', 'ssTarget', 'ssDir', 'ssGap'].forEach((k) => { if (v[k] !== undefined) $(k).value = v[k]; }); } catch { /* storage off */ }
-  ['ssRisk', 'ssTarget', 'ssDir', 'ssGap'].forEach((k) => $(k).addEventListener('change', () => {
-    try { localStorage.setItem(SS_KEY, JSON.stringify(Object.fromEntries(['ssRisk', 'ssTarget', 'ssDir', 'ssGap'].map((x) => [x, $(x).value])))); } catch { /* storage off */ }
+  const SS_FIELDS = ['ssRisk', 'ssTarget', 'ssDir', 'ssGap', 'ssOn', 'ssGrow'];
+  const isBox = (k) => $(k).type === 'checkbox';
+  try { const v = JSON.parse(localStorage.getItem(SS_KEY) || '{}'); SS_FIELDS.forEach((k) => { if (v[k] !== undefined) { if (isBox(k)) $(k).checked = !!v[k]; else $(k).value = v[k]; } }); } catch { /* storage off */ }
+  SS_FIELDS.forEach((k) => $(k).addEventListener('change', () => {
+    try { localStorage.setItem(SS_KEY, JSON.stringify(Object.fromEntries(SS_FIELDS.map((x) => [x, isBox(x) ? $(x).checked : $(x).value])))); } catch { /* storage off */ }
     renderSession();
   }));
   const ssCfg = () => ({ risk: Math.max(0, num('ssRisk', 0)), target: Math.max(0, num('ssTarget', 0)), dir: $('ssDir').value, gap: Math.max(0, num('ssGap', 1)) });
@@ -429,7 +435,7 @@ export function initTrade(app) {
     engine.log(`Session started: stake ${stake.toFixed(2)}, stop at +${c.target.toFixed(2)} or −${c.risk.toFixed(2)}.`);
     toast('info', `Session started. Stops at +${c.target.toFixed(2)} or −${c.risk.toFixed(2)}.`);
     const bot = sessionBot();
-    engine.start(bot, { ...manualRisk(bot), takeProfit: c.target, maxLoss: c.risk, pauseMs: c.gap * 1000 }, { auto: true }).finally(() => {
+    engine.start(bot, { ...manualRisk(bot), takeProfit: c.target, maxLoss: c.risk, pauseMs: c.gap * 1000, grow: $('ssGrow').checked }, { auto: true }).finally(() => {
       const r = engine.stopReason;
       if (r) toast(/Profit target/.test(r) ? 'won' : /Max loss|only .* left/.test(r) ? 'lost' : 'info', esc(r));
       renderSession(); renderChartBar(); app.renderBots?.();
@@ -439,6 +445,7 @@ export function initTrade(app) {
   $('ssBtn').addEventListener('click', startSession);
   function renderSession() {
     const c = ssCfg(), on = engine.running, pl = engine.runPL || 0, n = engine.runTrades || 0;
+    $('ssBox').hidden = !$('ssOn').checked && !on;
     const pill = $('ssState');
     pill.textContent = on ? 'Running' : 'Off'; pill.className = 'pill' + (on ? ' on' : '');
     const btn = $('ssBtn');
@@ -533,7 +540,9 @@ export function initTrade(app) {
 
   // ---------- open trades ----------
   function chartTrades() {
-    return [...st.open.values()].filter((p) => p.underlying_symbol === market.symbol).map((p) => ({
+    // this market's trades get lines; trades on other markets get a chip (tap it to go there)
+    return [...st.open.values()].sort((a, b) => Number(b.underlying_symbol === market.symbol) - Number(a.underlying_symbol === market.symbol)).map((p) => ({
+      away: p.underlying_symbol === market.symbol ? '' : marketName(p.underlying_symbol).replace('Volatility', 'Vol'), symbol: p.underlying_symbol,
       id: p.contract_id, label: NAMES[p.contract_type] || S.contractLabel(p.contract_type, p.barrier),
       sellable: p.is_valid_to_sell === 1 && !st.selling.has(p.contract_id),
       barrier: p.barrier !== null && p.barrier !== undefined ? Number(p.barrier) : null,
@@ -572,7 +581,7 @@ export function initTrade(app) {
     $('clearTrades').disabled = !app.txs.some((t) => t.status !== 'open' && clearScope(t.bot));
   }
   // Manual and the leaderboard clear every bot's history; a bot page clears only its own trades.
-  const clearScope = (bot) => { const pg = document.body.dataset.page; return pg === 'manual' || pg === 'board' || bot === pg; };
+  const clearScope = (bot) => { const pg = document.body.dataset.page; return pg === 'manual' || pg === 'board' || bot === pg || bot === 'manual' || bot === undefined; };
 
   // ---------- close a trade early (the × on the chart and in the list) ----------
   async function closeTrade(id) {
@@ -598,15 +607,11 @@ export function initTrade(app) {
     const botOf = new Map(app.txs.map((t) => [t.contractId, t.bot]));
     [...st.open.values()].filter((p) => p.is_valid_to_sell === 1 && (page === 'manual' || botOf.get(p.contract_id) === page || botOf.get(p.contract_id) === 'manual')).forEach((p) => closeTrade(p.contract_id));
   });
-  $('clearTrades').addEventListener('click', async () => {
+  // Clear removes exactly what this page's list shows (open trades stay and still report). No question asked.
+  $('clearTrades').addEventListener('click', () => {
     const pg = document.body.dataset.page;
-    const all = pg === 'manual' || pg === 'board';
-    const name = BOT_NAMES[pg] || 'this bot';
-    const ok = await ask(all ? 'Clear all trade history?' : `Clear ${name} history?`,
-      `${all ? 'Every bot’s settled trades' : `${name}’s settled trades`} will be removed from this device. Open trades stay. This can’t be undone.`, 'Clear');
-    if (!ok) return;
-    app.clearHistory(all ? null : pg);
-    toast('info', all ? 'Trade history cleared.' : `${esc(name)} history cleared.`);
+    app.clearHistory(clearScope);
+    toast('info', pg === 'manual' || pg === 'board' ? 'Trade history cleared.' : `${esc(BOT_NAMES[pg] || 'Bot')} history cleared.`);
   });
   app.renderTradesList = renderTrades;
 

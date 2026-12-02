@@ -1,5 +1,5 @@
 // Canvas chart: candles or tick line, auto trend lines, drawings (draggable), open trades with live P/L.
-import { lineAt } from './trend.js?v=c9eae13caa';
+import { lineAt } from './trend.js?v=074039622e';
 
 const C = {
   up: '#2FD08A', down: '#FF5A5F', grid: 'rgba(255,255,255,0.05)', axis: '#8B93A1', text: '#F2F4F7',
@@ -8,8 +8,9 @@ const C = {
 const AXIS_W = 64, TIME_H = 22, TOP = 34;
 
 export class Chart {
-  constructor(canvas, { onDrawingsChange, onClose } = {}) {
+  constructor(canvas, { onDrawingsChange, onClose, onChip } = {}) {
     this.onClose = onClose;
+    this.onChip = onChip; // tap on a chip (not its ×): e.g. show that trade's market
     this.closeBoxes = [];
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
@@ -46,7 +47,7 @@ export class Chart {
     const vis = mode === 'ticks' ? ticks.filter((t) => t.epoch >= leftT) : candles.filter((c) => c.epoch + interval >= leftT);
     let lo = Infinity, hi = -Infinity;
     for (const v of vis) { lo = Math.min(lo, v.low ?? v.quote); hi = Math.max(hi, v.high ?? v.quote); }
-    for (const t of this.data.trades) if (t.barrier) { lo = Math.min(lo, t.barrier); hi = Math.max(hi, t.barrier); }
+    for (const t of this.data.trades) if (t.barrier && !t.away) { lo = Math.min(lo, t.barrier); hi = Math.max(hi, t.barrier); }
     if (!isFinite(lo)) { lo = 0; hi = 1; }
     const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.001 || 1;
     lo -= pad; hi += pad;
@@ -153,10 +154,24 @@ export class Chart {
     if (this.pending) this.drawShape(this.pending, L, true);
     ctx.restore();
 
+    // finished trades: entry → exit, green for a win, red for a loss, with the result
+    for (const d of this.data.done || []) {
+      if (!d.entryTime || !d.exitTime || !d.entry || !d.exit || d.exitTime < L.leftT) continue;
+      const x1 = L.x(d.entryTime), y1 = L.y(d.entry), x2 = Math.min(L.plotW - 4, L.x(d.exitTime)), y2 = L.y(d.exit);
+      const col = d.profit >= 0 ? C.up : C.down;
+      ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(x2, y2, 4.5, 0, 7); ctx.fill();
+      ctx.font = '600 11px "Inter Tight", Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText(`${d.profit >= 0 ? '+' : '−'}${Math.abs(d.profit).toFixed(2)}`, x2, y2 - 7);
+      ctx.font = '500 11px "Inter Tight", Inter, system-ui, sans-serif'; ctx.textBaseline = 'middle';
+    }
     // open trades: barrier, entry, badge
     const now = Date.now() / 1000;
     const trades = this.data.trades;
-    trades.forEach((t, k) => {
+    trades.filter((t) => !t.away).forEach((t, k) => {
       if (t.barrier) {
         const y = L.y(t.barrier);
         ctx.strokeStyle = C.barrier; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(t.entryEpoch ? Math.max(0, L.x(t.entryEpoch)) : 0, y); ctx.lineTo(L.plotW, y); ctx.stroke(); ctx.setLineDash([]);
@@ -193,14 +208,14 @@ export class Chart {
       }
     });
     // one chip per open trade with an × that closes it early
-    this.closeBoxes = [];
+    this.closeBoxes = []; this.chips = [];
     ctx.font = '600 12px "Inter Tight", Inter, system-ui, sans-serif';
     ctx.textBaseline = 'middle';
     const MAX_CHIPS = 4;
     trades.slice(0, MAX_CHIPS).forEach((t, k) => {
       const y = TOP + 6 + k * 30, h = 26;
       const pl = t.profit || 0;
-      const txt = `${t.label || 'Trade'}  ${pl >= 0 ? '+' : '−'}${Math.abs(pl).toFixed(2)}`;
+      const txt = `${t.label || 'Trade'}${t.away ? ` · ${t.away}` : ''}  ${pl >= 0 ? '+' : '−'}${Math.abs(pl).toFixed(2)}`;
       const tw = ctx.measureText(txt).width;
       const w = tw + 20 + 26;
       const x = 8;
@@ -215,6 +230,7 @@ export class Chart {
       ctx.beginPath(); ctx.moveTo(cx - 3.5, cy - 3.5); ctx.lineTo(cx + 3.5, cy + 3.5); ctx.moveTo(cx + 3.5, cy - 3.5); ctx.lineTo(cx - 3.5, cy + 3.5); ctx.stroke();
       ctx.lineWidth = 1;
       if (t.id) this.closeBoxes.push({ id: t.id, x: cx, y: cy, sellable: t.sellable });
+      (this.chips ||= []).push({ t, x, y, w, h });
     });
     if (trades.length > MAX_CHIPS) {
       ctx.fillStyle = C.axis; ctx.textAlign = 'left';
@@ -265,6 +281,8 @@ export class Chart {
     const pt = this.pos(e); const L = this.L; if (!L || pt.x > L.plotW) return;
     const x = this.closeBoxes.find((b) => dist(pt, b) < 18); // a finger-sized target around the ×
     if (x) { e.preventDefault(); this.onClose?.(x.id); return; }
+    const chip = (this.chips || []).find((c) => pt.x >= c.x && pt.x <= c.x + c.w && pt.y >= c.y && pt.y <= c.y + c.h);
+    if (chip) { e.preventDefault(); this.onChip?.(chip.t); return; }
     const at = { t: L.t(pt.x), p: L.p(pt.y) };
     if (this.tool) {
       e.preventDefault();

@@ -61,6 +61,18 @@ export function contractLabel(contractType, barrier) {
   return barrier === null || barrier === undefined || barrier === '' ? n : `${n} ${barrier}`;
 }
 
+// ---------- start small, grow from winnings ----------
+
+/**
+ * Next stake = base + share × profit so far this run (never below the base, never above maxStake).
+ * Only winnings are put back in, so a run never risks more of your own money than the base stake
+ * per trade; after a loss the extra shrinks with the profit.
+ */
+export function growStake(base, runPL, share = 0.5, maxStake = 0) {
+  const s = base + Math.max(0, runPL) * share;
+  return round2(maxStake > 0 ? Math.min(s, Math.max(base, maxStake)) : s);
+}
+
 // ---------- multipliers (stay in until take profit or stop loss) ----------
 
 /**

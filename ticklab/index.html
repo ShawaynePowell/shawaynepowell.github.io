@@ -18,8 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=c9eae13caa">
-<script type="module" src="js/app.js?v=c9eae13caa"></script>
+<link rel="stylesheet" href="styles.css?v=074039622e">
+<script type="module" src="js/app.js?v=074039622e"></script>
 </head>
 <body data-tab="chart" data-page="manual">
 <a class="skip" href="#main">Skip to trading</a>
@@ -106,8 +106,8 @@
         <button type="button" data-kind="rf" aria-pressed="false"><b>Fixed time</b><span>Rise/Fall: ends after 1 tick to 5 minutes</span></button>
       </div>
       <div class="fields two" id="tMultBox">
-        <div class="field"><label for="tMTp">Take profit</label><input id="tMTp" type="number" inputmode="decimal" min="0.1" step="1" value="5"></div>
-        <div class="field"><label for="tMSl">Stop loss</label><input id="tMSl" type="number" inputmode="decimal" min="0.1" step="1" value="5"></div>
+        <div class="field"><label for="tMTp">Take profit (this trade)</label><input id="tMTp" type="number" inputmode="decimal" min="0.1" step="1" value="5"></div>
+        <div class="field"><label for="tMSl">Stop loss (this trade)</label><input id="tMSl" type="number" inputmode="decimal" min="0.1" step="1" value="5"></div>
         <div class="field"><label for="tMult">Multiplier</label><select id="tMult"></select></div>
       </div>
       <div class="chips" role="group" aria-label="How long the trade lasts" id="tDur">
@@ -134,22 +134,25 @@
         <p class="hint" id="tOffHint"></p>
         <label class="switch row"><input type="checkbox" id="tDouble"><span>Buy both sides (Higher above + Lower below)</span></label>
       </details>
+      <div class="ss-wrap" id="sessionCard" data-pages="manual">
+        <div class="ss-head"><label class="switch row"><input type="checkbox" id="ssOn"><span>Keep trading until I’m up or down a set amount</span></label><span class="pill" id="ssState">Off</span></div>
+        <div id="ssBox" hidden>
+          <p class="muted small">Repeats the trade above (same stake and take profit / stop loss) until the whole session reaches one of these totals.</p>
+          <div class="fields two">
+            <div class="field"><label for="ssTarget">Stop the session when up by</label><input id="ssTarget" type="number" inputmode="decimal" min="0.1" step="1" value="20"></div>
+            <div class="field"><label for="ssRisk">Stop the session when down by</label><input id="ssRisk" type="number" inputmode="decimal" min="0.35" step="1" value="50"></div>
+            <div class="field"><label for="ssDir">Direction</label>
+              <select id="ssDir"><option value="auto">Follow Auto pick (strongest market)</option><option value="higher">Always Up / Higher</option><option value="lower">Always Down / Lower</option></select></div>
+            <div class="field"><label for="ssGap">Wait between trades, s</label><input id="ssGap" type="number" inputmode="decimal" min="0" step="1" value="1"></div>
+          </div>
+          <label class="switch row"><input type="checkbox" id="ssGrow" checked><span>Start small: put half of the session’s winnings into the next stake</span></label>
+          <div class="ss-meter" id="ssMeter" aria-live="polite"></div>
+          <p class="odds-line" id="ssNote"></p>
+          <button type="button" class="btn primary ss-btn" id="ssBtn" disabled>Start session</button>
+        </div>
+      </div>
     </section>
 
-    <section class="card session-card" id="sessionCard" aria-labelledby="h-session" data-pages="manual">
-      <div class="card-head"><h2 id="h-session">Run a session</h2><span class="pill" id="ssState">Off</span></div>
-      <p class="muted small">Keeps trading at the stake and duration above until you hit the profit target or lose the amount at risk. Then it stops on its own.</p>
-      <div class="fields two">
-        <div class="field"><label for="ssRisk">Amount at risk (stop loss)</label><input id="ssRisk" type="number" inputmode="decimal" min="0.35" step="1" value="50"></div>
-        <div class="field"><label for="ssTarget">Profit target</label><input id="ssTarget" type="number" inputmode="decimal" min="0.1" step="1" value="20"></div>
-        <div class="field"><label for="ssDir">Direction</label>
-          <select id="ssDir"><option value="auto">Follow Auto pick (strongest market)</option><option value="higher">Always Higher</option><option value="lower">Always Lower</option></select></div>
-        <div class="field"><label for="ssGap">Wait between trades, s</label><input id="ssGap" type="number" inputmode="decimal" min="0" step="1" value="1"></div>
-      </div>
-      <div class="ss-meter" id="ssMeter" aria-live="polite"></div>
-      <p class="odds-line" id="ssNote"></p>
-      <button type="button" class="btn primary ss-btn" id="ssBtn" disabled>Start session</button>
-    </section>
 
     <section class="card auto-card" aria-labelledby="h-auto" data-pages="trend">
       <div class="card-head">
