@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=dfe4c4f7b3';
-import { MARKETS, marketName } from './market.js?v=dfe4c4f7b3';
-import { Chart } from './chart.js?v=dfe4c4f7b3';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=dfe4c4f7b3';
-import { assess } from './engine.js?v=dfe4c4f7b3';
-import { pickBest } from './strength.js?v=dfe4c4f7b3';
+import * as S from './strategies.js?v=04b2b3264a';
+import { MARKETS, marketName } from './market.js?v=04b2b3264a';
+import { Chart } from './chart.js?v=04b2b3264a';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=04b2b3264a';
+import { assess } from './engine.js?v=04b2b3264a';
+import { pickBest } from './strength.js?v=04b2b3264a';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -578,7 +578,7 @@ export function initTrade(app) {
       const busy = st.selling.has(p.contract_id), can = p.is_valid_to_sell === 1 && !busy;
       return `<li class="open-row"><span class="o-name">${esc(name)} · ${esc(marketName(p.underlying_symbol))}<span class="res open">${busy ? 'Closing…' : 'Open'}</span></span>
         <span class="o-pl ${pl >= 0 ? 'pos' : 'neg'}">${signed(pl)}<button type="button" class="o-close" data-close-id="${p.contract_id}" ${can ? '' : 'disabled'} aria-label="Close ${esc(name)} trade now at ${signed(pl)}" title="${can ? 'Close this trade now' : 'Deriv doesn’t allow selling this contract right now'}">×</button></span>
-        <span class="o-sub">${isAccu(p) ? `Stake ${Number(p.buy_price).toFixed(2)} · ${Math.round(Number(p.growth_rate) * 100)}% a tick · TP ${p.limit_order?.take_profit?.order_amount ? `+${Number(p.limit_order.take_profit.order_amount).toFixed(2)}` : 'off'}` : isMult(p) ? (() => { const l = multLimits(p); return `Stake ${Number(p.buy_price).toFixed(2)} · ×${p.multiplier} · TP ${l.tp ? `+${l.tp.toFixed(2)}` : 'off'} · SL ${l.sl ? `−${l.sl.toFixed(2)}` : 'stake'}`; })() : `Stake ${Number(p.buy_price).toFixed(2)} · pays ${Number(p.payout).toFixed(2)}`}</span>
+        <span class="o-sub">${isAccu(p) ? `Stake ${Number(p.buy_price).toFixed(2)} · ${Math.round(Number(p.growth_rate) * 100)}% a tick · TP ${p.limit_order?.take_profit?.order_amount ? `+${Number(p.limit_order.take_profit.order_amount).toFixed(2)}` : 'off'}` : isMult(p) ? (() => { const l = multLimits(p); return `Stake ${Number(p.buy_price).toFixed(2)} · ×${p.multiplier} · TP ${l.tp ? `+${l.tp.toFixed(2)}` : 'off'} · SL ${l.sl ? `−${l.sl.toFixed(2)}` : 'stake'}`; })() : `Stake ${Number(p.buy_price).toFixed(2)} · pays ${Number(p.payout).toFixed(2)}${p.is_valid_to_sell !== 1 && p.is_expired !== 1 ? ' · Deriv won’t buy it back early' : ''}`}</span>
         <span class="o-time">${isAccu(p) ? `${accuTicks(p)} tick${accuTicks(p) === 1 ? '' : 's'} survived` : isMult(p) ? `open ${ago(p)}` : p.tick_count ? `${Math.min(p.tick_stream?.length ?? 0, p.tick_count)}/${p.tick_count} ticks` : left !== null ? `${left}s left` : ''}</span></li>`;
     }).concat(recent.map((t) => t.legs ? pairRow(t) : `<li class="settled"><span class="o-name">${esc(NAMES[t.type] || t.label)} · ${esc(marketName(t.symbol))}<span class="res ${t.status}">${t.status === 'won' ? 'Won' : 'Lost'}</span></span>
         <span class="o-pl ${t.profit >= 0 ? 'pos' : 'neg'}">${signed(t.profit)}</span>

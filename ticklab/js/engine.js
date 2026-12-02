@@ -1,7 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=dfe4c4f7b3';
-import { takeProfitFor } from './accu.js?v=dfe4c4f7b3';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=dfe4c4f7b3';
+import * as S from './strategies.js?v=04b2b3264a';
+import { takeProfitFor } from './accu.js?v=04b2b3264a';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=04b2b3264a';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -80,7 +80,7 @@ export async function assess({ bot, risk, pricer, market, currency }) {
     const pip = market.pip;
     const up = S.offsetBarrier(bot.offset, pip, 1);
     const dn = S.offsetBarrier(bot.offset, pip, -1);
-    const base = { symbol, duration: bot.duration || 5, stake: REF_STAKE, currency };
+    const base = { symbol, duration: bot.duration || 5, unit: bot.unit || 't', stake: REF_STAKE, currency };
     const [tu, td, nu, nd] = await Promise.all([
       pricer.price({ ...base, contract_type: 'ONETOUCH', barrier: up }),
       pricer.price({ ...base, contract_type: 'ONETOUCH', barrier: dn }),
@@ -310,8 +310,8 @@ export class Engine {
       const up = S.offsetBarrier(bot.offset, this.market.pip, 1);
       const dn = S.offsetBarrier(bot.offset, this.market.pip, -1);
       legs = [
-        { contract_type: 'ONETOUCH', barrier: up, duration: bot.duration || 5 },
-        { contract_type: 'ONETOUCH', barrier: dn, duration: bot.duration || 5 },
+        { contract_type: 'ONETOUCH', barrier: up, duration: bot.duration || 5, unit: bot.unit || 't' },
+        { contract_type: 'ONETOUCH', barrier: dn, duration: bot.duration || 5, unit: bot.unit || 't' },
       ];
     } else {
       const h = S.hybridCheck(bot.a, bot.b);
@@ -457,14 +457,24 @@ export class Engine {
     // Pair close: once the legs together are up by the target (finished legs at their result, open legs at what
     // Deriv would pay back now), sell every leg still open. Without it, a touched pair shows the target plus the
     // other leg's leftover value, which then drains to nothing as that leg expires.
-    const pair = plan.closeAt > 0 && bought.length > 1 ? { pl: new Map(), open: new Map(), selling: false, done: false } : null;
+    const pair = plan.closeAt > 0 && bought.length > 1 ? { pl: new Map(), open: new Map(), selling: false, done: false, told: false } : null;
     const watch = !pair ? null : (tx) => (poc, final) => {
       pair.pl.set(tx.contractId, Number(poc.profit || 0));
-      if (final) pair.open.delete(tx.contractId); else pair.open.set(tx.contractId, poc);
+      // a contract that has ended (expired, waiting for Deriv to settle it) has nothing left to sell
+      if (final || poc.is_expired === 1 || poc.is_sold === 1) pair.open.delete(tx.contractId); else pair.open.set(tx.contractId, poc);
       if (pair.done || pair.selling || pair.pl.size < bought.length) return;
       const total = S.round2([...pair.pl.values()].reduce((a, b) => a + b, 0));
-      const sellable = [...pair.open.values()].filter((p) => p.is_valid_to_sell === 1 && p.is_sold !== 1);
-      if (total < plan.closeAt - 1e-9 || !sellable.length) return;
+      if (total < plan.closeAt - 1e-9 || !pair.open.size) return;
+      const sellable = [...pair.open.values()].filter((p) => p.is_valid_to_sell === 1);
+      if (!sellable.length) {
+        // Deriv shows a value for the open leg but won't buy it back before it ends (it says why in validation_error)
+        if (!pair.told) {
+          pair.told = true;
+          const why = [...pair.open.values()].map((p) => p.validation_error).find(Boolean);
+          this.log(`Pair shows ${S.fmtMoney(total)}, but Deriv won’t buy back the open leg before it ends${why ? ` (“${why.replace(/\.$/, '')}”)` : ''}, so it settles at its result.`, 'warn');
+        }
+        return;
+      }
       pair.selling = true;
       this.log(`Pair is up ${S.fmtMoney(total)} (target ${S.fmtMoney(plan.closeAt)}): closing ${sellable.length === 1 ? 'the open leg' : 'both legs'} now.`, 'win');
       Promise.allSettled(sellable.map((p) => sock.send({ sell: p.contract_id, price: 0 }))).then((rs) => {
