@@ -18,8 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=ee796b583a">
-<script type="module" src="js/app.js?v=ee796b583a"></script>
+<link rel="stylesheet" href="styles.css?v=c7cca164a5">
+<script type="module" src="js/app.js?v=c7cca164a5"></script>
 </head>
 <body data-tab="chart" data-page="manual">
 <a class="skip" href="#main">Skip to trading</a>
@@ -121,7 +121,6 @@
       </div>
       <div class="fields two">
         <div class="field" id="tStakeField"><label for="tStake">Stake</label><input id="tStake" type="number" inputmode="decimal" min="0.35" step="0.5" value="10"></div>
-        <div class="field" id="tTargetField" hidden><label for="tTarget">Profit per win</label><input id="tTarget" type="number" inputmode="decimal" min="0.1" step="0.5" value="2"></div>
       </div>
       <p class="odds-line" id="tOdds" aria-live="polite"></p>
       <details class="more" id="tMore">
@@ -135,17 +134,13 @@
         <label class="switch row"><input type="checkbox" id="tDouble"><span>Buy both sides (Higher above + Lower below)</span></label>
       </details>
       <div class="ss-wrap" id="sessionCard" data-pages="manual">
-        <div class="ss-head"><label class="switch row"><input type="checkbox" id="ssOn"><span>Keep trading until I’m up or down a set amount</span></label><span class="pill" id="ssState">Off</span></div>
+        <div class="ss-head"><label class="switch row"><input type="checkbox" id="ssOn"><span>Keep trading until I’m up or down 2 stakes</span></label><span class="pill" id="ssState">Off</span></div>
         <div id="ssBox" hidden>
-          <p class="muted small">Repeats the trade above (same stake and take profit / stop loss) until the whole session reaches one of these totals.</p>
+          <p class="plain-line" id="ssPlain"></p>
           <div class="fields two">
-            <div class="field"><label for="ssTarget">Stop the session when up by</label><input id="ssTarget" type="number" inputmode="decimal" min="0.1" step="1" value="20"></div>
-            <div class="field"><label for="ssRisk">Stop the session when down by</label><input id="ssRisk" type="number" inputmode="decimal" min="0.35" step="1" value="50"></div>
             <div class="field"><label for="ssDir">Direction</label>
               <select id="ssDir"><option value="auto">Follow Auto pick (strongest market)</option><option value="higher">Always Up / Higher</option><option value="lower">Always Down / Lower</option></select></div>
-            <div class="field"><label for="ssGap">Wait between trades, s</label><input id="ssGap" type="number" inputmode="decimal" min="0" step="1" value="1"></div>
           </div>
-          <label class="switch row"><input type="checkbox" id="ssGrow" checked><span>Start small: put half of the session’s winnings into the next stake</span></label>
           <div class="ss-meter" id="ssMeter" aria-live="polite"></div>
           <p class="odds-line" id="ssNote"></p>
           <button type="button" class="btn primary ss-btn" id="ssBtn" disabled>Start session</button>
@@ -165,19 +160,11 @@
         <li>When a candle closes <b>above resistance</b>, it buys <b>Higher</b>. Below support, it buys <b>Lower</b>. It uses your stake and duration above.</li>
       </ol>
       <div class="live-status" id="aLive" aria-live="off"></div>
+      <p class="plain-line" id="aPlain"></p>
       <label class="switch row"><input type="checkbox" id="aWatch"><span>Watch all markets</span></label>
       <details class="more" id="aRisk">
-        <summary>Limits and filters</summary>
-        <div class="fields two">
-          <div class="field"><label for="aDay">Stop if down today by</label><input id="aDay" type="number" inputmode="decimal" min="0" step="1" value="50"></div>
-          <div class="field"><label for="aUp">Stop when up by</label><input id="aUp" type="number" inputmode="decimal" min="0" step="1" value="20"></div>
-          <div class="field"><label for="aMax">Max stake per trade</label><input id="aMax" type="number" inputmode="decimal" min="0" step="1" value="50"></div>
-          <div class="field"><label for="aPause">Wait between trades, s</label><input id="aPause" type="number" inputmode="decimal" min="0" step="1" value="5"></div>
-          <div class="field"><label for="aSteps">Recovery steps</label><input id="aSteps" type="number" inputmode="numeric" min="1" max="6" value="2"></div>
-          <div class="field"><label for="aMult">Multiplier</label><input id="aMult" type="number" inputmode="decimal" min="1" step="0.1" value="2"></div>
-        </div>
+        <summary>More settings</summary>
         <label class="switch row"><input type="checkbox" id="aEngulf" checked><span>Only on a strong (engulfing) candle</span></label>
-        <label class="switch row"><input type="checkbox" id="aMart"><span>Martingale: raise the stake after a loss</span></label>
         <div class="worst" id="aWorst" aria-live="polite"></div>
       </details>
       <p class="fine">Line breaks don’t predict the next move: in testing on real Deriv history they won about 50% of the time, like a coin flip, against the 51.2% needed to break even. Use demo first.</p>

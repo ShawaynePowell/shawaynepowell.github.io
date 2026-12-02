@@ -6,7 +6,7 @@
 // The history is split into an earlier and a later half. A market only counts as a fit if it beat
 // break-even in BOTH halves, so one lucky streak isn't enough. Even so, these indices are random by
 // design: a market that fit recently is not more likely to keep fitting.
-import { marketStrength, STRENGTH_WINDOWS } from './strength.js?v=ee796b583a';
+import { marketStrength, STRENGTH_WINDOWS } from './strength.js?v=c7cca164a5';
 
 /** Index of the exit tick for a trade entered at tick i, or -1 if history ends first. */
 export function exitIndex(epochs, i, duration, unit) {

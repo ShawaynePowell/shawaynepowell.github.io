@@ -1,12 +1,12 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=ee796b583a';
-import { marketName } from './market.js?v=ee796b583a';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=ee796b583a';
-import { triggerMatches, hybridCheck } from './strategies.js?v=ee796b583a';
-import { MARKETS } from './market.js?v=ee796b583a';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=ee796b583a';
-import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=ee796b583a';
-import { DIGIT_SETUPS, rankDigitSetups, rankHybrids, rankByPayout, preferCurrent, AUTO_WAIT } from './autopick.js?v=ee796b583a';
+import * as S from './strategies.js?v=c7cca164a5';
+import { marketName } from './market.js?v=c7cca164a5';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=c7cca164a5';
+import { triggerMatches, hybridCheck } from './strategies.js?v=c7cca164a5';
+import { MARKETS } from './market.js?v=c7cca164a5';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=c7cca164a5';
+import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=c7cca164a5';
+import { DIGIT_SETUPS, rankDigitSetups, rankHybrids, rankByPayout, preferCurrent, AUTO_WAIT } from './autopick.js?v=c7cca164a5';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -34,8 +34,8 @@ export const BOTS = [
   { id: 'scalp', name: 'Tick Scalper', color: '#FFB547', page: 'chart', bar: 'bot', generic: true, desc: 'Watches every tick. After a run of ticks in one direction, it buys a short Rise or Fall, with the run or against it.' },
   { id: 'speed', name: 'Speedbot', color: '#FF7AA8', page: 'digits', bar: 'bot', generic: true, desc: 'Buys one digit contract each time the latest tick matches your trigger, then waits for the result.' },
   { id: 'bulk', name: 'Bulk Trader', color: '#5FE0A6', page: 'digits', bar: 'bot', generic: true, desc: 'Buys several identical digit contracts on the same tick. They win or lose together.' },
-  { id: 'hybrid', name: 'Digit Hybrid', color: '#7FB2FF', page: 'digits', bar: 'bot', generic: true, desc: 'Over A and Under B on the same tick, sized so either win nets your target. Both lose on the digits in between.' },
-  { id: 'touch', name: 'Touch Hunter', color: '#FF8A5B', page: 'digits', bar: 'bot', generic: true, desc: 'A touch above and below the price within 5–10 ticks, sized so either touch nets your target.' },
+  { id: 'hybrid', name: 'Digit Hybrid', color: '#7FB2FF', page: 'digits', bar: 'bot', generic: true, desc: 'Over A and Under B on the same tick, your stake split so either win makes a profit. Both lose on the digits in between.' },
+  { id: 'touch', name: 'Touch Hunter', color: '#FF8A5B', page: 'digits', bar: 'bot', generic: true, desc: 'A touch above and below the price within 5–10 ticks, your stake split so either touch makes a profit.' },
   { id: 'lab', name: 'Digit Lab', color: '#E8ECF1', page: 'digits', bar: 'lab', desc: 'The last-digit meter, one-tap presets and the setup finder, which prices every digit setup on this market.' },
   { id: 'board', name: 'Leaderboard', color: '#F5D76E', page: 'board', bar: null, desc: 'Every bot’s results side by side.' },
 ];
@@ -45,19 +45,6 @@ const botById = (id) => BOTS.find((b) => b.id === id);
 const CONTRACTS = [['DIGITDIFF', 'Differs'], ['DIGITMATCH', 'Matches'], ['DIGITOVER', 'Over'], ['DIGITUNDER', 'Under'], ['DIGITEVEN', 'Even'], ['DIGITODD', 'Odd']];
 const digits = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => [String(a + i), String(a + i)]);
 const noBarrier = (c) => c.contract === 'DIGITEVEN' || c.contract === 'DIGITODD';
-const RISK = (two) => [
-  { id: 'dailyLoss', label: 'Stop if down today by', type: 'number', value: 20, min: 0, step: 1, adv: true },
-  { id: 'takeProfit', label: 'Stop when up by (this run)', type: 'number', value: 20, min: 0, step: 1 },
-  { id: 'maxLoss', label: 'Stop when down by (this run)', type: 'number', value: 20, min: 0, step: 1 },
-  { id: 'grow', label: 'Start small: put half of this run’s winnings into the next stake', type: 'switch', value: true },
-  { id: 'maxStake', label: 'Max stake per trade', type: 'number', value: 50, min: 0, step: 1, adv: true },
-  { id: 'pause', label: 'Wait between trades, s', type: 'number', value: 1, min: 0, step: 0.5, adv: true },
-  { id: 'martingale', label: 'Martingale: raise the stake after a loss', type: 'switch', value: false, adv: true },
-  { id: 'steps', label: 'Recovery steps', type: 'number', value: 2, min: 1, max: 6, step: 1, adv: true, show: (c) => c.martingale },
-  two
-    ? { id: 'extra', label: 'Recovery extra', type: 'number', value: 1, min: 0, step: 0.5, adv: true, show: (c) => c.martingale }
-    : { id: 'mult', label: 'Multiplier', type: 'number', value: 2, min: 1, step: 0.1, adv: true, show: (c) => c.martingale },
-];
 const DURS = [['1t', '1 tick'], ['3t', '3 ticks'], ['5t', '5 ticks'], ['10t', '10 ticks'], ['15s', '15s'], ['30s', '30s'], ['1m', '1m'], ['2m', '2m']];
 const parseDur = (v) => { const m = /^(\d+)([tsm])$/.exec(v) || [0, 5, 't']; return [+m[1], m[2]]; };
 const SCHEMA = {
@@ -70,12 +57,9 @@ const SCHEMA = {
     { id: 'hold', label: 'Signal must hold for', type: 'select', value: '3', adv: true, options: [['1', '1 second'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']], show: (c) => c.ctype !== 'smart' },
     { id: 'mode', label: 'Trade', type: 'select', value: 'with', adv: true, options: [['with', 'With the drift'], ['against', 'Against the drift']], show: (c) => c.ctype !== 'smart' },
     { id: 'dur', label: 'Trade length', type: 'select', value: '5t', options: DURS, show: (c) => c.ctype === 'rf' },
-    { id: 'mtp', label: 'Take profit', type: 'number', value: 5, min: 0.1, step: 1, show: (c) => c.ctype === 'mult' },
-    { id: 'msl', label: 'Stop loss', type: 'number', value: 5, min: 0.1, step: 1, show: (c) => c.ctype === 'mult' },
     { id: 'mmult', label: 'Multiplier', type: 'select', value: '0', options: [['0', 'Lowest (cheapest, slowest)'], ['1', '2nd lowest'], ['2', 'Middle'], ['3', '2nd highest'], ['4', 'Highest (fastest, dearest)']], show: (c) => c.ctype === 'mult' },
     { id: 'markets', label: 'Markets to trade', type: 'select', value: 'all', adv: true, options: [['best3', 'Best 3 in Market fit'], ['fit', 'Only Market fit passes'], ['all', 'All markets']], show: (c) => c.ctype !== 'smart' },
-    { id: 'stake', label: 'Starting stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
-    ...RISK(false),
+    { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
   ],
   scalp: [
     { id: 'autoPick', label: 'Auto: pick the market and settings with the best odds before every trade', type: 'switch', value: true },
@@ -83,7 +67,6 @@ const SCHEMA = {
     { id: 'mode', label: 'Then buy', type: 'select', value: 'with', adv: true, options: [['with', 'With the run'], ['against', 'Against the run']] },
     { id: 'ticks', label: 'Trade length', type: 'select', value: '5', adv: true, options: [['1', '1 tick'], ['2', '2 ticks'], ['3', '3 ticks'], ['5', '5 ticks']] },
     { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
-    ...RISK(false),
   ],
   speed: [
     { id: 'autoPick', label: 'Auto: pick the market and settings with the best odds before every trade', type: 'switch', value: true },
@@ -95,7 +78,6 @@ const SCHEMA = {
     { id: 'n', label: 'How many ticks', type: 'select', value: '3', options: digits(1, 6), show: (c) => !c.autoPick && c.trigger === 'run' },
     { id: 'cond', label: 'Were', type: 'select', value: 'odd', options: [['even', 'Even'], ['odd', 'Odd'], ['over', 'Over'], ['under', 'Under']], show: (c) => !c.autoPick && c.trigger === 'run' },
     { id: 'x', label: 'Than digit', type: 'select', value: '4', options: digits(0, 9), show: (c) => !c.autoPick && c.trigger === 'run' && (c.cond === 'over' || c.cond === 'under') },
-    ...RISK(false),
   ],
   bulk: [
     { id: 'autoPick', label: 'Auto: pick the market and settings with the best odds before every trade', type: 'switch', value: true },
@@ -103,21 +85,18 @@ const SCHEMA = {
     { id: 'digit', label: 'Digit', type: 'select', value: '0', options: digits(0, 9), show: (c) => !c.autoPick && !noBarrier(c) },
     { id: 'stake', label: 'Stake each', type: 'number', value: 1, min: 0.35, step: 0.5 },
     { id: 'count', label: 'Contracts per batch', type: 'number', value: 3, min: 1, max: 20, step: 1 },
-    ...RISK(false),
   ],
   hybrid: [
     { id: 'autoPick', label: 'Auto: pick the market and settings with the best odds before every trade', type: 'switch', value: true },
     { id: 'a', label: 'Over', type: 'select', value: '5', options: digits(0, 8), show: (c) => !c.autoPick },
     { id: 'b', label: 'Under', type: 'select', value: '4', options: digits(1, 9), show: (c) => !c.autoPick },
-    { id: 'target', label: 'Profit per win', type: 'number', value: 1, min: 0.1, step: 0.5 },
-    ...RISK(true),
+    { id: 'stake', label: 'Stake (both trades together)', type: 'number', value: 2, min: 0.7, step: 0.5 },
   ],
   touch: [
     { id: 'autoPick', label: 'Auto: pick the best market before every trade', type: 'switch', value: true },
     { id: 'mult', label: 'Distance', type: 'select', value: '1.6', options: TOUCH_MULTIPLES.map((m) => [String(m), `${m}× tick spread`]) },
     { id: 'ticks', label: 'Within', type: 'select', value: '5', options: digits(5, 10).map(([v]) => [v, `${v} ticks`]) },
-    { id: 'target', label: 'Profit per win', type: 'number', value: 1, min: 0.1, step: 0.5 },
-    ...RISK(true).map((f) => (f.id === 'pause' ? { ...f, value: 8 } : f)), // 8 seconds between pairs
+    { id: 'stake', label: 'Stake (both trades together)', type: 'number', value: 2, min: 0.7, step: 0.5 },
   ],
 };
 
@@ -138,7 +117,7 @@ export function initBots(app) {
     if ((saved._v || 1) < 3 && id === 'auto' && saved.ctype === 'rf') saved.ctype = 'smart'; // v3: Smart scan is the new default
     if ((saved._v || 1) < 4 && id === 'touch' && +saved.pause === 1) saved.pause = 8; // v4: Touch Hunter waits 8s between pairs
     if (id === 'touch' && !/^\d+$/.test(String(saved.ticks ?? '5'))) saved.ticks = '5'; // a minute length saved while those existed
-    st.cfg[id] = { ...defaults, ...saved, _v: 4 };
+    st.cfg[id] = { ...defaults, ...saved, _v: 5 };
   }
   const saveCfg = (id) => { try { localStorage.setItem(CFG_KEY(id), JSON.stringify(st.cfg[id])); } catch { /* storage off */ } };
 
@@ -276,7 +255,7 @@ export function initBots(app) {
         if (!top) return null;
         const setups = await Promise.all(DIGIT_SETUPS.map(async (x) => ({ ...x, R: await payout(top.symbol, x.ct, x.barrier, 1) })));
         const table = [{ symbol: top.symbol, setups }];
-        const rows = id === 'hybrid' ? rankHybrids(table, +c.target || 1) : rankDigitSetups(table);
+        const rows = id === 'hybrid' ? rankHybrids(table, 1) : rankDigitSetups(table);
         r = { sym: top.symbol, best: rows[0] || null, rows, tier };
       }
       st.auto[id] = { ...r, at: Date.now() };
@@ -295,7 +274,7 @@ export function initBots(app) {
     const what = id === 'scalp' ? `Rise/Fall for <b>${b.ticks} tick${b.ticks > 1 ? 's' : ''}</b> (pays ${b.R.toFixed(3)}, wins 50%)`
       : id === 'hybrid' ? `<b>Over ${b.a} + Under ${b.b}</b> (one or both win ${(b.pWin * 100).toFixed(0)}% of the time)`
         : `<b>${esc(S.contractLabel(b.ct, b.barrier))}</b> (wins ${(b.p * 100).toFixed(0)}%, pays ${b.R.toFixed(3)})`;
-    const wait = Math.max(+c.pause || 0, AUTO_WAIT[id]);
+    const wait = waitFor(id);
     const tier = (a.tier || a.rows || []).slice(0, 3).map((t) => `<li><b>${esc(marketName(t.symbol))}</b> · pays ${t.R.toFixed(3)}</li>`).join('');
     return `<p class="stage-note">Auto: <b>${name}</b> · ${what}. Deriv keeps <span class="cost">≈${cost100(b.ev)} per $100</span>, the least of every market and setting it checked. Waits ${wait}s between trades.</p>${tier ? `<ol class="smart-rank">${tier}</ol>` : ''}`;
   }
@@ -346,7 +325,7 @@ export function initBots(app) {
           },
         };
       }
-      const mult = c.ctype === 'mult' ? { idx: +c.mmult || 0, tp: Math.max(0, +c.mtp || 0), sl: Math.min(stake, Math.max(0, +c.msl || 0)) } : null; // a stop loss above the stake = close at the stake
+      const mult = c.ctype === 'mult' ? { idx: +c.mmult || 0, tp: S.round2(stake / 2), sl: S.round2(stake / 2) } : null; // closes at +half the stake or −half the stake
       return {
         kind: 'scan', stake, duration, unit, mode: c.mode, nameOf: marketName, hold: Math.max(1, +c.hold || 3), mult,
         pick: () => {
@@ -375,7 +354,7 @@ export function initBots(app) {
         return { kind: 'speed', contract_type: k.contract, barrier: noBarrier(k) ? null : digit(k.contract, +k.digit), duration: 1, stake: +k.stake, trigger };
       },
       bulk: (k) => ({ kind: 'digit', contract_type: k.contract, barrier: noBarrier(k) ? null : digit(k.contract, +k.digit), duration: 1, stake: +k.stake, count: Math.min(20, Math.max(1, Math.round(+k.count))) }),
-      hybrid: (k) => ({ kind: 'hybrid', a: +k.a, b: +k.b, target: +k.target }),
+      hybrid: (k) => ({ kind: 'hybrid', a: +k.a, b: +k.b, total: +k.stake }),
     }[id];
     if (make) {
       const e = effective(id);
@@ -391,7 +370,7 @@ export function initBots(app) {
       return bot;
     }
     if (id === 'touch') {
-      const bot = { kind: 'touch2', offset: market.sigma(100) * +c.mult, duration: +c.ticks, target: +c.target, closeAt: true }; // always close the pair once it's up by the target
+      const bot = { kind: 'touch2', offset: market.sigma(100) * +c.mult, duration: +c.ticks, total: +c.stake, closeAt: true }; // always close the pair once it's in profit by a win's worth
       if (!c.autoPick) return bot;
       return {
         ...bot,
@@ -417,14 +396,32 @@ export function initBots(app) {
     if (c.ctype !== 'mult') return fit;
     return new Set(MARKETS.map((m) => m.symbol).filter((s) => !/^RD/.test(s) && (!fit || fit.has(s))));
   }
-  function riskFor(id) {
+  /** What one trade costs: the stake (both legs together for a pair, every contract for Bulk Trader). */
+  function costOf(id) {
     const c = st.cfg[id];
+    return S.round2((+c.stake || 0) * (id === 'bulk' ? Math.min(20, Math.max(1, Math.round(+c.count || 1))) : 1));
+  }
+  /** Seconds between trades: Auto's own wait, 8 for Touch Hunter's pairs, else 1. */
+  function waitFor(id) {
+    const c = st.cfg[id];
+    return c.autoPick && AUTO_WAIT[id] ? AUTO_WAIT[id] : id === 'touch' ? 8 : 1;
+  }
+  /** Every limit comes from the stake: stop once up or down two trades' worth, fixed stake, no martingale. */
+  function riskFor(id) {
     return {
-      martingale: !!c.martingale, maxSteps: Math.max(1, Math.round(+c.steps || 1)), multiplier: Math.max(1, +c.mult || 2), extra: Math.max(0, +c.extra || 0),
-      maxStake: Math.max(0, +c.maxStake || 0), dailyLoss: Math.max(0, +c.dailyLoss || 0), takeProfit: Math.max(0, +c.takeProfit || 0), maxLoss: Math.max(0, +c.maxLoss || 0),
-      pauseMs: Math.max(0, +c.pause || 0, c.autoPick && AUTO_WAIT[id] ? AUTO_WAIT[id] : 0) * 1000, stopOnBust: true, grow: !!c.grow, // Auto keeps its own minimum wait
+      martingale: false, maxSteps: 1, multiplier: 1, extra: 0, maxStake: 0, dailyLoss: 0, grow: false,
+      ...S.limitsFor(costOf(id)), pauseMs: waitFor(id) * 1000, stopOnBust: true,
     };
   }
+  /** The bot's settings in one plain sentence. */
+  function plainHtml(id) {
+    const cost = costOf(id);
+    if (!(cost > 0)) return 'Enter a stake.';
+    const lim = S.limitsFor(cost).maxLoss.toFixed(2), w = waitFor(id);
+    const what = id === 'bulk' ? `${Math.round(cost / (+st.cfg.bulk.stake || 1))} contracts, <b>${cost.toFixed(2)}</b> in all` : id === 'touch' || id === 'hybrid' ? `<b>${cost.toFixed(2)}</b>, split across its two contracts` : `<b>${cost.toFixed(2)}</b>`;
+    return `Each trade risks ${what}. The bot stops by itself once this run is <b>up ${lim}</b> or <b>down ${lim}</b>, and waits ${w} second${w === 1 ? '' : 's'} between trades. Press Stop bot any time.`;
+  }
+
 
   // ---------- bot bar ----------
   function botStats(id) {
@@ -505,6 +502,7 @@ export function initBots(app) {
     host.innerHTML = `
       <h2 class="sr-only">${esc(botById(id).name)} settings</h2>
       <div class="fields two">${nums(main)}</div>${sw(main)}
+      <p class="plain-line" id="botPlain">${plainHtml(id)}</p>
       <div class="bot-live" id="botLive"></div>
       <p class="odds-line" id="botOdds" aria-live="polite"></p>
       <details class="more"${wasOpen ? ' open' : ''}><summary>More settings</summary>
@@ -519,8 +517,8 @@ export function initBots(app) {
     const el = e.target.closest('[data-f]'); if (!el) return;
     const id = st.page, f = SCHEMA[id]?.find((x) => x.id === el.dataset.f); if (!f) return;
     st.cfg[id][f.id] = f.type === 'switch' ? el.checked : f.type === 'number' ? parseFloat(el.value) : el.value;
-    if (e.type === 'change' && (f.id === 'stake' || f.id === 'count')) fitLimits(id);
     saveCfg(id);
+    const plain = $('botPlain'); if (plain) plain.innerHTML = plainHtml(id);
     if (id === 'auto' && f.id === 'level' && e.type === 'change') app.setPickThreshold(el.value);
     // Only dropdowns and switches show or hide other fields. Redrawing after a number field would
     // pull focus back to it while you're already typing in the next one.
@@ -535,7 +533,7 @@ export function initBots(app) {
     $(h).addEventListener('click', (e) => {
       if (!e.target.closest('[data-reset-cfg]')) return;
       const id = st.page;
-      st.cfg[id] = { ...Object.fromEntries(SCHEMA[id].map((f) => [f.id, f.value])), _v: 4 };
+      st.cfg[id] = { ...Object.fromEntries(SCHEMA[id].map((f) => [f.id, f.value])), _v: 5 };
       saveCfg(id);
       if (id === 'auto') app.setPickThreshold(st.cfg.auto.level);
       renderCard(); renderStage(); renderBotBar(); priceSoon();
@@ -701,7 +699,7 @@ export function initBots(app) {
           <polyline points="${q.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}" class="px"/>
           <circle cx="${x(q.length - 1)}" cy="${y(last)}" r="4" class="dot"/>
         </svg>
-        <p class="stage-note">${open.length ? `<b>${open.length} touch contract${open.length > 1 ? 's' : ''} open.</b> Either line being touched wins.` : `Targets sit <b>±${bot.offset.toFixed(pip)}</b> from the price (${st.cfg.touch.mult}× the recent tick spread) for ${st.cfg.touch.ticks} ticks. Either touch nets your target.`}</p>${touchRankHtml()}`;
+        <p class="stage-note">${open.length ? `<b>${open.length} touch contract${open.length > 1 ? 's' : ''} open.</b> Either line being touched wins.` : `Targets sit <b>±${bot.offset.toFixed(pip)}</b> from the price (${st.cfg.touch.mult}× the recent tick spread) for ${st.cfg.touch.ticks} ticks. If either line is touched, the pair makes a profit.`}</p>${touchRankHtml()}`;
     }
     if (['speed', 'bulk', 'hybrid'].includes(id)) box.insertAdjacentHTML('beforeend', autoHtml(id));
   }
@@ -819,45 +817,6 @@ export function initBots(app) {
       ${tr && n >= 1 ? `<p class="bh-verdict">${esc(tr.verdict)}</p>` : ''}`;
   }
 
-  /**
-   * When the stake goes up past a limit, raise that limit to fit (and say so) instead of refusing
-   * to start: max stake to the stake, the per-run stop to 3 stakes, the daily stop to 5 stakes.
-   */
-  function fitLimits(id) {
-    const c = st.cfg[id];
-    const cost = (+c.stake || 0) * (id === 'bulk' ? Math.max(1, Math.round(+c.count || 1)) : 1);
-    if (!(cost > 0)) return;
-    const raised = [];
-    const bump = (k, v, label) => {
-      if (+c[k] > 0 && cost > +c[k]) {
-        c[k] = S.round2(v);
-        const inp = document.getElementById(`cfg-${id}-${k}`); if (inp) inp.value = c[k];
-        raised.push(`“${label}” to ${c[k].toFixed(2)}`);
-      }
-    };
-    bump('maxStake', cost, 'Max stake per trade');
-    bump('maxLoss', cost * 3, 'Stop when down by (this run)');
-    bump('dailyLoss', cost * 5, 'Stop if down today by');
-    if (raised.length) app.toast?.('info', `To fit a ${cost.toFixed(2)} stake, raised ${raised.map(esc).join(', ')}. You can change them in the settings.`);
-  }
-
-  /** A stake that the bot's own limits would refuse, caught before Start instead of at the first trade. */
-  function limitProblem(id) {
-    const c = st.cfg[id];
-    if (!c || c.stake === undefined) return null;
-    const cost = (+c.stake || 0) * (id === 'bulk' ? Math.max(1, Math.round(+c.count || 1)) : 1);
-    const where = ' Change it in the settings, or lower the stake.';
-    if (+c.maxStake > 0 && cost > +c.maxStake) return `Each trade stakes ${cost.toFixed(2)}, above “Max stake per trade” (${(+c.maxStake).toFixed(2)}).${where}`;
-    if (+c.maxLoss > 0 && cost > +c.maxLoss) return `Each trade stakes ${cost.toFixed(2)}, above “Stop when down by (this run)” (${(+c.maxLoss).toFixed(2)}).${where}`;
-    if (+c.dailyLoss > 0) {
-      const left = +c.dailyLoss + Math.min(0, app.engines[id].todayPL);
-      if (cost > left + 1e-9) return left <= 0
-        ? `You’re down ${Math.abs(app.engines[id].todayPL).toFixed(2)} today, at “Stop if down today by” (${(+c.dailyLoss).toFixed(2)}).${where.replace(', or lower the stake', '')}`
-        : `Each trade stakes ${cost.toFixed(2)}, but only ${left.toFixed(2)} is left before “Stop if down today by” (${(+c.dailyLoss).toFixed(2)}).${where}`;
-    }
-    return null;
-  }
-
   // ---------- run bar for generic bots ----------
   function renderBotBar() {
     const id = st.page; if (!SCHEMA[id] && id !== 'trend') return;
@@ -873,7 +832,6 @@ export function initBots(app) {
     else if (eng.running) note.textContent = eng.busy ? 'Trade open. Waiting for the result…' : id === 'scalp' ? 'Watching ticks for the next run…' : id === 'auto' ? `Scanning markets for ${app.pickThreshold()}%+ strength…` : id === 'speed' ? 'Waiting for a tick that matches the trigger…' : id === 'trend' ? 'Watching for a candle to close through a line…' : 'Running…';
     else if (id === 'trend' && !a.ok) note.textContent = 'Pricing… set your stake and duration in the Trade card.';
     else if (other && other !== id) { note.className = 'action-note warn'; note.textContent = `${botById(other).name} is running. One bot runs at a time.`; can = false; }
-    else if (limitProblem(id)) { note.className = 'action-note warn'; note.textContent = limitProblem(id); can = false; }
     else if (eng.stopReason) { note.className = 'action-note warn'; note.textContent = eng.stopReason; }
     else note.textContent = `${acc.account_type === 'demo' ? 'Demo' : 'Real'} · ${marketName(market.symbol)}`;
     start.textContent = eng.running ? 'Stop bot' : 'Start bot';

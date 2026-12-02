@@ -352,6 +352,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .odds-line { margin-top: 12px; font-size: 14px; color: var(--text-2); line-height: 1.5; }
 .odds-line b { color: var(--text); font-family: var(--num); }
 .odds-line .cost { color: var(--down); }
+.plain-line { margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.plain-line b { color: var(--text); font-family: var(--num); }
 .odds-line.refuse { color: var(--down); }
 .trade-card .more .switch.row { margin-top: 6px; }
 .rules { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; color: var(--text-2); }

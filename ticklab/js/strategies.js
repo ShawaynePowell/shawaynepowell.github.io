@@ -137,7 +137,27 @@ export function impliedTouchProb(rTouch, rNoTouch) {
   return { p: a / (a + b), margin: a + b - 1, exact: true };
 }
 
+// ---------- limits worked out from the stake ----------
+
+/** A run stops once it's up or down this many stakes (risk two to make two). */
+export const RUN_STAKES = 2;
+/** Stop limits for a bot whose trade costs `cost`: up or down RUN_STAKES × cost. */
+export function limitsFor(cost) {
+  const v = round2(Math.max(0, cost) * RUN_STAKES);
+  return { takeProfit: v, maxLoss: v };
+}
+
 // ---------- two-leg sizing ----------
+
+/**
+ * Profit per win that makes a two-leg pair cost about `total` in all (you enter a stake, not a profit):
+ * the winning leg pays X = total ÷ (1/R1 + 1/R2), so the pair nets X − total when one leg wins.
+ * Never below 0.01, so a pair that can't make a profit gets twoLegStakes' explanation.
+ */
+export function targetForTotal(total, r1, r2) {
+  if (!(total > 0) || !(r1 > 1) || !(r2 > 1)) return 0;
+  return Math.max(0.01, round2(total / (1 / r1 + 1 / r2) - total));
+}
 
 /**
  * Size two legs so that if either one wins alone, the batch nets `target`.

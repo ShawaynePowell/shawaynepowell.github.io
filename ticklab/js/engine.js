@@ -1,7 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=ee796b583a';
-import { takeProfitFor } from './accu.js?v=ee796b583a';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=ee796b583a';
+import * as S from './strategies.js?v=c7cca164a5';
+import { takeProfitFor } from './accu.js?v=c7cca164a5';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=c7cca164a5';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -153,7 +153,9 @@ export async function assess({ bot, risk, pricer, market, currency }) {
 }
 
 function twoLegResult({ bot, risk, r1, r2, p1, p2, exact, barriers, hybrid, marginKnown, exclusive }) {
-  const sz = S.twoLegStakes({ target: bot.target, r1, r2 });
+  const target = bot.total ? S.targetForTotal(bot.total, r1, r2) : bot.target; // a pair set by its total stake
+  bot = { ...bot, target };
+  const sz = S.twoLegStakes({ target, r1, r2 });
   if (!sz.ok) return { ok: false, reason: sz.reason, r1, r2 };
   let winP, pLose, ev;
   if (hybrid) {
@@ -292,7 +294,7 @@ export class Engine {
       const leg = { contract_type: c.ct, barrier: c.barrier, duration: bot.duration, unit: bot.unit, stake, symbol: m.symbol, currency, tp: bot.tp || 0 };
       return { ok: true, legs: Array.from({ length: count }, () => ({ ...leg })), cost: S.round2(stake * count) };
     }
-    const target = risk.martingale ? S.recoveryTarget(bot.target, this.m.lossSoFar, risk.extra, this.m.step) : bot.target;
+    let target = risk.martingale ? S.recoveryTarget(bot.target, this.m.lossSoFar, risk.extra, this.m.step) : bot.target;
     let legs;
     let r1, r2;
     let legSymbol = symbol;
@@ -327,6 +329,7 @@ export class Engine {
       const [a, b] = await Promise.all(legs.map((l, i) => this.pricer.price({ symbol: legSymbol, currency, ...l, stake: stakes[i] })));
       if (a.error || b.error) return { ok: false, reason: a.error || b.error };
       r1 = a.R; r2 = b.R;
+      if (bot.total) target = S.targetForTotal(this.baseStake(bot.total, risk), r1, r2); // a pair set by its total stake
       const sz = S.twoLegStakes({ target, r1, r2 });
       if (!sz.ok) return { ok: false, reason: sz.reason };
       stakes = sz.stakes;
@@ -476,7 +479,7 @@ export class Engine {
         return;
       }
       pair.selling = true;
-      this.log(`Pair is up ${S.fmtMoney(total)} (target ${S.fmtMoney(plan.closeAt)}): closing ${sellable.length === 1 ? 'the open leg' : 'both legs'} now.`, 'win');
+      this.log(`Pair is up ${S.fmtMoney(total)} (a win pays ${S.fmtMoney(plan.closeAt)}): closing ${sellable.length === 1 ? 'the open leg' : 'both legs'} now.`, 'win');
       Promise.allSettled(sellable.map((p) => sock.send({ sell: p.contract_id, price: 0 }))).then((rs) => {
         rs.forEach((r, i) => { if (r.status === 'rejected') this.log(`Couldn’t close contract ${sellable[i].contract_id}: ${r.reason.message}`, 'warn'); });
         pair.selling = false;

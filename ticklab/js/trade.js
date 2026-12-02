@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=ee796b583a';
-import { MARKETS, marketName } from './market.js?v=ee796b583a';
-import { Chart } from './chart.js?v=ee796b583a';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=ee796b583a';
-import { assess } from './engine.js?v=ee796b583a';
-import { pickBest } from './strength.js?v=ee796b583a';
+import * as S from './strategies.js?v=c7cca164a5';
+import { MARKETS, marketName } from './market.js?v=c7cca164a5';
+import { Chart } from './chart.js?v=c7cca164a5';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=c7cca164a5';
+import { assess } from './engine.js?v=c7cca164a5';
+import { pickBest } from './strength.js?v=c7cca164a5';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -43,7 +43,7 @@ export function initTrade(app) {
     const b = e.target.closest('[data-kind]'); if (!b) return;
     st.kind = b.dataset.kind;
     try { localStorage.setItem('ticklab.kind', st.kind); } catch { /* storage off */ }
-    st.quotes = null; renderKind(); renderOdds(); renderChartBar(); priceSoon(); renderSession();
+    st.quotes = null; renderKind(); renderOdds(); renderChartBar(); priceSoon(); renderPlain();
   });
   ['tMTp', 'tMSl'].forEach((id) => $(id).addEventListener('input', () => { priceSoon(); renderSession(); }));
   function renderKind() {
@@ -146,26 +146,18 @@ export function initTrade(app) {
   });
   $('tDouble').addEventListener('change', () => {
     const on = $('tDouble').checked;
-    $('tStakeField').hidden = on; $('tCountField').hidden = on;
+    $('tCountField').hidden = on;
+    $('tStakeField').querySelector('label').textContent = on ? 'Stake (both trades together)' : 'Stake';
     if (on) $('tMore').open = true;
-    $('tTargetField').hidden = !on;
     if (on && !(num('tOff') > 0)) {
       const sig = market.sigma(100);
       if (sig > 0) $('tOff').value = (sig * 3).toFixed(market.pip);
     }
     renderOffHint(); priceSoon(); renderChartBar();
   });
-  ['tStake', 'tCount', 'tTp', 'tOff', 'tTarget'].forEach((id) => $(id).addEventListener('input', () => { renderOffHint(); priceSoon(); }));
-  // Trend Breaker uses this stake with its own limits: raise a limit that's too low instead of refusing later.
-  $('tStake').addEventListener('change', () => {
-    const cost = num('tStake', 0) * Math.max(1, Math.round(num('tCount', 1)));
-    if (!(cost > 0)) return;
-    const raised = [];
-    if (num('aMax', 0) > 0 && cost > num('aMax', 0)) { $('aMax').value = S.round2(cost); raised.push('“Max stake per trade”'); }
-    if (num('aDay', 0) > 0 && cost > num('aDay', 0)) { $('aDay').value = S.round2(cost * 5); raised.push('“Stop if down today by”'); }
-    if (raised.length && document.body.dataset.page === 'trend') toast('info', `Raised Trend Breaker’s ${raised.join(' and ')} to fit a ${cost.toFixed(2)} stake.`);
-  });
-  ['aDay', 'aUp', 'aMax', 'aPause', 'aMart', 'aSteps', 'aMult', 'aWatch', 'aEngulf'].forEach((id) => $(id).addEventListener('input', () => { priceSoon(); renderAuto(); }));
+  ['tStake', 'tCount', 'tTp', 'tOff'].forEach((id) => $(id).addEventListener('input', () => { renderOffHint(); priceSoon(); renderPlain(); }));
+  $('tDouble').addEventListener('change', renderPlain);
+  ['aWatch', 'aEngulf'].forEach((id) => $(id).addEventListener('input', () => { priceSoon(); renderAuto(); }));
 
   function renderOffHint() {
     const sig = market.sigma(100);
@@ -180,19 +172,25 @@ export function initTrade(app) {
   function tradeBot(dir, symbol = market.symbol, kind = kindNow()) {
     if (kind === 'mult') return { kind: 'mult', dir, symbol, stake: num('tStake', 1), multiplier: multFor(symbol), tp: Math.max(0, num('tMTp')), sl: Math.max(0, num('tMSl')) };
     const base = { symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')) };
-    if ($('tDouble').checked) return { kind: 'hl2', ...base, target: num('tTarget', 1) };
+    if ($('tDouble').checked) return { kind: 'hl2', ...base, total: num('tStake', 1) }; // the stake is split across both sides
     return { kind: 'hl', dir, ...base, stake: num('tStake', 1), count: Math.min(10, Math.max(1, Math.round(num('tCount', 1)))) };
   }
-  function autoRisk(bot) {
-    return {
-      martingale: $('aMart').checked, maxSteps: Math.max(1, Math.round(num('aSteps', 2))), multiplier: Math.max(1, num('aMult', 2)),
-      extra: bot?.kind === 'hl2' ? bot.target : 0, maxStake: Math.max(0, num('aMax', 0)), dailyLoss: Math.max(0, num('aDay', 0)),
-      takeProfit: Math.max(0, num('aUp', 0)), pauseMs: Math.max(0, num('aPause', 0)) * 1000, stopOnBust: true,
-    };
+  /** What one trade costs: the stake (both sides together), times the trades per tap. */
+  const tradeCost = () => S.round2(num('tStake', 0) * ($('tDouble').checked || kindNow() === 'mult' ? 1 : Math.min(10, Math.max(1, Math.round(num('tCount', 1))))));
+  const TREND_WAIT = 5; // seconds between Trend Breaker trades
+  /** Trend Breaker's limits all come from the stake: stop once up or down two trades' worth. */
+  function autoRisk() {
+    return { martingale: false, maxSteps: 1, multiplier: 1, extra: 0, maxStake: 0, dailyLoss: 0, ...S.limitsFor(tradeCost()), pauseMs: TREND_WAIT * 1000, stopOnBust: true };
   }
-  // A tap is a trade you chose yourself, so it doesn't use the Trend Breaker limits (they live on that
-  // page and were blocking taps you couldn't see the reason for). Deriv's balance check still applies.
-  const manualRisk = (bot) => ({ ...autoRisk(bot), martingale: false, maxStake: 0, dailyLoss: 0, takeProfit: 0 });
+  // A tap is a trade you chose yourself, so it has no stop limits. Deriv's balance check still applies.
+  const manualRisk = () => ({ ...autoRisk(), takeProfit: 0, maxLoss: 0 });
+  function renderPlain() {
+    const cost = tradeCost(), lim = S.limitsFor(cost).maxLoss.toFixed(2);
+    const each = cost > 0 ? `Each trade risks <b>${cost.toFixed(2)}</b>${$('tDouble').checked ? ', split across both sides' : ''} (your stake in the Trade card).` : 'Enter a stake in the Trade card.';
+    $('aPlain').innerHTML = cost > 0 ? `${each} The bot stops by itself once this run is <b>up ${lim}</b> or <b>down ${lim}</b>, and waits ${TREND_WAIT} seconds between trades.` : each;
+    if ($('ssPlain')) $('ssPlain').innerHTML = cost > 0 ? `Repeats the trade above. ${each} Stops once the session is <b>up ${lim}</b> or <b>down ${lim}</b>.` : each;
+    renderSession();
+  }
   /**
    * In-app yes/no question. (Browser confirm() pop-ups are blocked or auto-cancelled in some
    * browsers, including in-app ones, so the app asks with its own dialog.)
@@ -400,14 +398,14 @@ export function initTrade(app) {
 
   // ---------- Manual session: trade until the profit target or the amount at risk is reached ----------
   const SS_KEY = 'ticklab.session';
-  const SS_FIELDS = ['ssRisk', 'ssTarget', 'ssDir', 'ssGap', 'ssOn', 'ssGrow'];
+  const SS_FIELDS = ['ssDir', 'ssOn'];
   const isBox = (k) => $(k).type === 'checkbox';
   try { const v = JSON.parse(localStorage.getItem(SS_KEY) || '{}'); SS_FIELDS.forEach((k) => { if (v[k] !== undefined) { if (isBox(k)) $(k).checked = !!v[k]; else $(k).value = v[k]; } }); } catch { /* storage off */ }
   SS_FIELDS.forEach((k) => $(k).addEventListener('change', () => {
     try { localStorage.setItem(SS_KEY, JSON.stringify(Object.fromEntries(SS_FIELDS.map((x) => [x, isBox(x) ? $(x).checked : $(x).value])))); } catch { /* storage off */ }
     renderSession();
   }));
-  const ssCfg = () => ({ risk: Math.max(0, num('ssRisk', 0)), target: Math.max(0, num('ssTarget', 0)), dir: $('ssDir').value, gap: Math.max(0, num('ssGap', 1)) });
+  const ssCfg = () => { const v = S.limitsFor(num('tStake', 0)).maxLoss; return { risk: v, target: v, dir: $('ssDir').value, gap: 1 }; }; // up or down 2 stakes
   function sessionBot() {
     const c = ssCfg();
     const single = (dir, symbol) => (st.kind === 'mult' ? tradeBot(dir, symbol, 'mult') : { kind: 'hl', dir, symbol, offset: num('tOff'), duration: st.dur.d, unit: st.dur.u, tp: Math.max(0, num('tTp')), stake: num('tStake', 1), count: 1 });
@@ -428,13 +426,12 @@ export function initTrade(app) {
     const other = app.runningBot();
     if (other) { toast('error', 'Another bot is running. One bot runs at a time.'); return; }
     const c = ssCfg(), stake = num('tStake', 1);
-    if (!(c.risk > 0) || !(c.target > 0)) { toast('error', 'Set an amount at risk and a profit target.'); return; }
-    if (stake > c.risk) { toast('error', `The stake (${stake.toFixed(2)}) is more than the amount at risk (${c.risk.toFixed(2)}). Lower the stake in the Trade card.`); return; }
+    if (!(stake > 0)) { toast('error', 'Enter a stake in the Trade card.'); return; }
     engine.stopReason = '';
     engine.log(`Session started: stake ${stake.toFixed(2)}, stop at +${c.target.toFixed(2)} or −${c.risk.toFixed(2)}.`);
     toast('info', `Session started. Stops at +${c.target.toFixed(2)} or −${c.risk.toFixed(2)}.`);
     const bot = sessionBot();
-    engine.start(bot, { ...manualRisk(bot), takeProfit: c.target, maxLoss: c.risk, pauseMs: c.gap * 1000, grow: $('ssGrow').checked }, { auto: true }).finally(() => {
+    engine.start(bot, { ...manualRisk(), takeProfit: c.target, maxLoss: c.risk, pauseMs: c.gap * 1000 }, { auto: true }).finally(() => {
       const r = engine.stopReason;
       if (r) toast(/Profit target/.test(r) ? 'won' : /Max loss|only .* left/.test(r) ? 'lost' : 'info', esc(r));
       renderSession(); renderChartBar(); app.renderBots?.();
@@ -483,6 +480,7 @@ export function initTrade(app) {
   const watchSymbols = () => ($('aWatch').checked ? MARKETS.map((m) => m.symbol) : [market.symbol]);
   const watchCount = () => { const n = watchSymbols().length; return n === 1 ? marketName(market.symbol) : `${n} markets`; };
   function renderAuto() {
+    renderPlain();
     const pill = $('aState');
     pill.textContent = st.autoOn ? 'On' : 'Off';
     pill.className = 'pill' + (st.autoOn ? ' on' : '');
@@ -608,7 +606,7 @@ export function initTrade(app) {
     const hits = t.legs.filter((l) => l.status === 'won').length;
     const name = touch ? 'Touch + Touch' : t.legs.map((l) => l.label).join(' + ');
     const what = touch
-      ? (t.legs.some((l) => /\(sold\)/.test(l.label)) ? `closed at the target${hits ? ` after the ${t.legs[0].status === 'won' ? 'upper' : 'lower'} line was touched` : ''}`
+      ? (t.legs.some((l) => /\(sold\)/.test(l.label)) ? `closed in profit${hits ? ` after the ${t.legs[0].status === 'won' ? 'upper' : 'lower'} line was touched` : ''}`
         : hits === 2 ? 'both lines touched' : hits === 1 ? `${t.legs[0].status === 'won' ? 'upper' : 'lower'} line touched, so the other leg expired` : 'neither line touched')
       : (hits === 2 ? 'both legs won' : hits === 1 ? 'one leg won, covering both stakes' : 'the digit landed between: both lost');
     const stake = t.legs.reduce((a, l) => a + l.buyPrice, 0);
@@ -747,6 +745,5 @@ export function initTrade(app) {
   renderTrades();
   renderChartBar();
   renderAuto();
-  renderSession();
   return { refreshChart, renderChartBar, priceNow, setInterval: setInterval_, startTrend, trendReady, trendOn: () => !!st.autoOn };
 }
