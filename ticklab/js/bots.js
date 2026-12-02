@@ -2,6 +2,7 @@
 import * as S from './strategies.js';
 import { marketName } from './market.js';
 import { assess, TOUCH_MULTIPLES } from './engine.js';
+import { triggerMatches, hybridCheck } from './strategies.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,7 +24,7 @@ const ICON = {
 
 export const BOTS = [
   { id: 'manual', name: 'Manual', color: '#8FD3FF', page: 'chart', bar: 'hl', desc: 'You tap Higher or Lower. Pick a duration (1 tick to 5 minutes) and a stake; every trade shows on the chart.' },
-  { id: 'trend', name: 'Trend Breaker', color: '#C8F169', page: 'chart', bar: 'hl', desc: 'Draws support and resistance from swing points and trades when a candle closes through one. Works on 1-tick candles too.' },
+  { id: 'trend', name: 'Trend Breaker', color: '#C8F169', page: 'chart', bar: 'bot', desc: 'Draws support and resistance from swing points and trades when a candle closes through one. Works on 1-tick candles too.' },
   { id: 'scalp', name: 'Tick Scalper', color: '#FFB547', page: 'chart', bar: 'bot', generic: true, desc: 'Watches every tick. After a run of ticks in one direction, it buys a short Rise or Fall, with the run or against it.' },
   { id: 'speed', name: 'Speedbot', color: '#FF7AA8', page: 'digits', bar: 'bot', generic: true, desc: 'Buys one digit contract each time the latest tick matches your trigger, then waits for the result.' },
   { id: 'bulk', name: 'Bulk Trader', color: '#5FE0A6', page: 'digits', bar: 'bot', generic: true, desc: 'Buys several identical digit contracts on the same tick. They win or lose together.' },
@@ -218,6 +219,7 @@ export function initBots(app) {
     saveCfg(id);
     const affectsLayout = SCHEMA[id].some((x) => x.show) && e.type === 'change';
     if (affectsLayout) { renderCard(); document.getElementById(`cfg-${id}-${f.id}`)?.focus(); }
+    renderStage();
     priceSoon();
   }
   ['botCardChart', 'botCardDigits'].forEach((h) => { $(h).addEventListener('input', onCfgInput); $(h).addEventListener('change', onCfgInput); });
@@ -273,14 +275,84 @@ export function initBots(app) {
         dir = d; run++;
       }
       const need = +st.cfg.scalp.run;
-      box.innerHTML = `<div class="ticks-strip" aria-label="Last 12 tick moves">${arrows}</div>
-        <p>Current run: <b>${run} ${dir > 0 ? 'up' : dir < 0 ? 'down' : ''}</b> of ${need} needed${run >= need ? ' · <b class="go">signal</b>' : ''}</p>`;
+      const fill = Math.min(run, need);
+      const buyDir = run >= need ? ((dir > 0) === (st.cfg.scalp.mode === 'with') ? 'Rise' : 'Fall') : null;
+      box.innerHTML = `<div class="run-meter ${dir > 0 ? 'up' : dir < 0 ? 'down' : ''}" role="img" aria-label="Run of ${run} ${dir > 0 ? 'up' : 'down'} ticks, ${need} needed">
+          ${Array.from({ length: need }, (_, i) => `<span class="${i < fill ? 'on' : ''}">${i < fill ? (dir > 0 ? '▲' : '▼') : ''}</span>`).join('')}
+        </div>
+        <p class="run-text">${run ? `<b>${run} ${dir > 0 ? 'up' : 'down'}</b> in a row` : 'Flat tick'} · needs ${need}${buyDir ? ` · <b class="go">buy ${buyDir}</b>` : ''}</p>
+        <div class="ticks-strip" aria-label="Last 12 tick moves">${arrows}</div>`;
     } else {
       const d = market.digits().slice(-12);
       box.innerHTML = `<div class="ticks-strip digits" aria-label="Last 12 digits">${d.map((x, i) => `<i class="${i === d.length - 1 ? 'now' : ''}">${x}</i>`).join('')}</div>`;
     }
   }
-  market.on((type) => { if (type === 'tick' && SCHEMA[st.page]) renderLive(); if (type === 'history') priceSoon(); });
+  // ---------- each digit bot's own main screen ----------
+  const STAGE_TITLE = { speed: 'Trigger board', bulk: 'Contract slots', hybrid: 'Digit board', touch: 'Touch band' };
+  function stageHead(id, extra = '') {
+    return `<div class="stage-head"><h3>${STAGE_TITLE[id]}</h3><span class="stage-price num">${esc(market.formatQuote())}<i>${esc(marketName(market.symbol))}</i></span></div>${extra}`;
+  }
+  function renderStage() {
+    const id = st.page, box = $('botStage');
+    if (!STAGE_TITLE[id] || !market.quotes.length) return;
+    const d = market.digits();
+    if (id === 'speed') {
+      const bot = botFor('speed');
+      const win = d.slice(-24), base = d.length - win.length;
+      const fired = win.map((_, i) => triggerMatches(bot.trigger, d.slice(0, base + i + 1)));
+      const set = new Set(S.winSet(bot.contract_type, bot.barrier));
+      const trig = bot.trigger.mode === 'every' ? 'every tick' : bot.trigger.mode === 'digit' ? `last digit is ${bot.trigger.digit}` : `last ${bot.trigger.n} digits all ${bot.trigger.cond}${['over', 'under'].includes(bot.trigger.cond) ? ` ${bot.trigger.x}` : ''}`;
+      box.innerHTML = stageHead(id) + `
+        <div class="digit-stream">${win.map((x, i) => `<span class="${fired[i] ? 'fired' : ''} ${set.has(x) ? 'w' : 'l'}${i === win.length - 1 ? ' now' : ''}">${x}</span>`).join('')}</div>
+        <p class="stage-note">Buys <b>${esc(S.contractLabel(bot.contract_type, bot.barrier))}</b> when the ${esc(trig)}. Ringed digits are where it would have bought: <b>${fired.filter(Boolean).length}</b> of the last 24 ticks. Green digits are ones that win the contract.</p>`;
+    } else if (id === 'bulk') {
+      const bot = botFor('bulk');
+      const mine = app.txs.filter((t) => t.bot === 'bulk');
+      const lastBatch = mine.length ? Math.max(...mine.map((t) => t.batch)) : null;
+      const batch = lastBatch === null ? [] : mine.filter((t) => t.batch === lastBatch).reverse();
+      const live = new Map((app.openPocs?.() || []).map((p) => [p.contract_id, p]));
+      const slots = Array.from({ length: Math.max(bot.count, batch.length) }, (_, i) => batch[i] || null);
+      const tot = batch.reduce((a, t) => a + (t.status === 'open' ? Number(live.get(t.contractId)?.profit || 0) : t.profit), 0);
+      box.innerHTML = stageHead(id) + `
+        <div class="slots">${slots.map((t, i) => {
+          if (!t) return `<div class="slot idle"><b>#${i + 1}</b><span>${esc(S.contractLabel(bot.contract_type, bot.barrier))}</span><small>${bot.stake.toFixed(2)} · waiting</small></div>`;
+          const pl = t.status === 'open' ? Number(live.get(t.contractId)?.profit || 0) : t.profit;
+          return `<div class="slot ${t.status}"><b>#${i + 1}</b><span>${esc(t.label)}</span><small>${t.status === 'open' ? 'open' : t.status === 'won' ? 'won' : 'lost'} ${signed(pl)}</small></div>`;
+        }).join('')}</div>
+        <p class="stage-note">${batch.length ? `Last batch: <b class="${tot >= 0 ? 'pos' : 'neg'}">${signed(tot)}</b>. All ${batch.length} settle on the same tick, so they win or lose together.` : `Each batch buys ${bot.count} × ${esc(S.contractLabel(bot.contract_type, bot.barrier))} at once.`}</p>`;
+    } else if (id === 'hybrid') {
+      const c = st.cfg.hybrid, h = hybridCheck(+c.a, +c.b);
+      const last = d[d.length - 1], recent = d.slice(-100);
+      const cls = (x) => (!h.ok ? 'both' : h.both.includes(x) ? 'both' : h.over.includes(x) ? 'over' : h.under.includes(x) ? 'under' : 'none');
+      const seen = recent.filter((x) => cls(x) !== 'none').length;
+      box.innerHTML = stageHead(id) + `
+        <div class="digit-board">${Array.from({ length: 10 }, (_, x) => `<span class="${cls(x)}${x === last ? ' now' : ''}"><b>${x}</b><small>${{ over: `Over ${c.a}`, under: `Under ${c.b}`, both: 'both win', none: 'both lose' }[cls(x)]}</small></span>`).join('')}</div>
+        <p class="stage-note">${h.ok ? `A batch wins on <b>${10 - h.neither.length}</b> of 10 digits. In the last ${recent.length} ticks that happened <b>${recent.length ? Math.round((seen / recent.length) * 100) : 0}%</b> of the time (expected ${(10 - h.neither.length) * 10}%).` : esc(h.reason)}</p>`;
+    } else if (id === 'touch') {
+      const bot = botFor('touch'), q = market.quotes.slice(-40), pip = market.pip, last = q[q.length - 1];
+      const open = (app.openPocs?.() || []).filter((p) => p.contract_type === 'ONETOUCH' && p.underlying_symbol === market.symbol);
+      const bars = open.length ? open.map((p) => Number(p.barrier)).filter(Number.isFinite) : [last + bot.offset, last - bot.offset];
+      const lo = Math.min(...q, ...bars), hi = Math.max(...q, ...bars), pad = (hi - lo) * 0.12 || 1;
+      const W = 320, H = 150, y = (v) => H - ((v - (lo - pad)) / (hi - lo + 2 * pad)) * H, x = (i) => (i / Math.max(1, q.length - 1)) * (W - 60);
+      box.innerHTML = stageHead(id) + `
+        <svg class="band" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Price and touch targets">
+          ${bars.map((b) => { const up = bars.length > 1 ? b === Math.max(...bars) : b > last; /* label by position, not by where price is now */
+            return `<line x1="0" x2="${W}" y1="${y(b)}" y2="${y(b)}" class="bar ${up ? 'hi' : 'lo'}"/><text x="${W - 4}" y="${y(b) + (up ? -5 : 13)}" text-anchor="end">${up ? 'Touch up' : 'Touch down'} ${b.toFixed(pip)}</text>`; }).join('')}
+          <polyline points="${q.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}" class="px"/>
+          <circle cx="${x(q.length - 1)}" cy="${y(last)}" r="4" class="dot"/>
+        </svg>
+        <p class="stage-note">${open.length ? `<b>${open.length} touch contract${open.length > 1 ? 's' : ''} open.</b> Either line being touched wins.` : `Targets sit <b>±${bot.offset.toFixed(pip)}</b> from the price (${st.cfg.touch.mult}× the recent tick spread) for ${st.cfg.touch.ticks} ticks. Either touch nets your target.`}</p>`;
+    }
+  }
+  app.renderStage = renderStage;
+  let stageRaf = 0;
+  market.on((type) => {
+    if (type === 'tick' && SCHEMA[st.page]) {
+      renderLive();
+      if (!stageRaf) stageRaf = requestAnimationFrame(() => { stageRaf = 0; renderStage(); });
+    }
+    if (type === 'history') { priceSoon(); renderStage(); }
+  });
 
   // ---------- bot header ----------
   function renderHead() {
@@ -303,8 +375,9 @@ export function initBots(app) {
 
   // ---------- run bar for generic bots ----------
   function renderBotBar() {
-    const id = st.page; if (!SCHEMA[id]) return;
-    const eng = app.engines[id], acc = app.account, a = st.odds[id];
+    const id = st.page; if (!SCHEMA[id] && id !== 'trend') return;
+    const eng = app.engines[id], acc = app.account;
+    const a = id === 'trend' ? { ok: !!app.trade?.trendReady() } : st.odds[id];
     const note = $('botNote'), start = $('botStart'), once = $('botOnce');
     const other = app.runningBot();
     note.className = 'action-note';
@@ -312,7 +385,8 @@ export function initBots(app) {
     if (!acc) { note.textContent = 'Live prices. Connect your Deriv account to run bots.'; can = false; }
     else if (acc.account_type === 'real' && !app.allowReal) { can = false; note.className = 'action-note warn'; note.innerHTML = 'You’re on a real account. <button type="button" class="btn ghost" data-allow-real>Allow real-money trades</button>'; }
     else if (app.tradingStatus !== 'open') { note.textContent = 'Connecting to your account…'; can = false; }
-    else if (eng.running) note.textContent = eng.busy ? 'Trade open. Waiting for the result…' : id === 'scalp' ? 'Watching ticks for the next run…' : id === 'speed' ? 'Waiting for a tick that matches the trigger…' : 'Running…';
+    else if (eng.running) note.textContent = eng.busy ? 'Trade open. Waiting for the result…' : id === 'scalp' ? 'Watching ticks for the next run…' : id === 'speed' ? 'Waiting for a tick that matches the trigger…' : id === 'trend' ? 'Watching for a candle to close through a line…' : 'Running…';
+    else if (id === 'trend' && !a.ok) note.textContent = 'Pricing… set your stake and duration in the Trade card.';
     else if (other && other !== id) { note.className = 'action-note warn'; note.textContent = `${botById(other).name} is running. One bot runs at a time.`; can = false; }
     else if (eng.stopReason) { note.className = 'action-note warn'; note.textContent = eng.stopReason; }
     else note.textContent = `${acc.account_type === 'demo' ? 'Demo' : 'Real'} · ${marketName(market.symbol)}`;
@@ -323,6 +397,7 @@ export function initBots(app) {
   }
   function run(auto) {
     const id = st.page, eng = app.engines[id];
+    if (id === 'trend') { app.trade.startTrend(auto); setTimeout(renderAll, 50); return; }
     if (eng.running) { eng.stop(`${botById(id).name} stopped. Open trades still settle.`); return; }
     const other = app.runningBot();
     if (other) { app.toast?.('error', `Stop ${esc(botById(other).name)} first. One bot runs at a time.`); return; }
@@ -376,8 +451,8 @@ export function initBots(app) {
   });
 
   // ---------- render all ----------
-  function renderAll() { renderBar(); renderHead(); renderBotBar(); renderBoard(); if (SCHEMA[st.page]) renderCard(); app.renderTradesList?.(); }
-  app.renderBots = () => { renderBar(); renderHead(); renderBotBar(); renderBoard(); app.renderTradesList?.(); };
+  function renderAll() { renderBar(); renderHead(); renderBotBar(); renderBoard(); if (SCHEMA[st.page]) renderCard(); renderStage(); app.renderTradesList?.(); }
+  app.renderBots = () => { renderBar(); renderHead(); renderBotBar(); renderBoard(); renderStage(); app.renderTradesList?.(); };
   const prevAccount = app.renderAccount;
   app.renderAccount = () => { prevAccount?.(); renderBotBar(); };
 

@@ -40,6 +40,7 @@
       <span class="acct-bal num" id="acctBal"></span>
     </button>
   </div>
+  <div class="posbar" id="posBar" hidden></div>
   <nav class="botbar" aria-label="Bots">
     <div class="botbar-in" id="botbar" role="tablist" aria-label="Choose a bot"></div>
   </nav>
@@ -140,7 +141,6 @@
         <label class="switch row"><input type="checkbox" id="aMart"><span>Martingale: raise the stake after a loss</span></label>
         <div class="worst" id="aWorst" aria-live="polite"></div>
       </details>
-      <button type="button" class="btn primary wide" id="aStart" disabled>Start auto-trade</button>
       <p class="fine">Line breaks don’t predict the next move: in testing on real Deriv history they won about 50% of the time, like a coin flip, against the 51.2% needed to break even. Use demo first.</p>
     </section>
 
@@ -148,7 +148,8 @@
   </div>
 
   <div class="view" id="view-digits" hidden>
-  <section class="card market" aria-labelledby="h-market" data-pages="lab speed bulk hybrid touch">
+  <section class="card stage" id="botStage" data-pages="speed bulk hybrid touch" aria-live="off"></section>
+  <section class="card market" aria-labelledby="h-market" data-pages="lab">
     <h2 id="h-market" class="sr-only">Last digits</h2>
     <div class="price-row">
       <p class="price num" id="price" aria-live="off"><span id="priceHead">—</span><span class="price-digit" id="priceDigit"></span></p>
@@ -417,7 +418,7 @@
       <form id="connectForm" novalidate>
         <div class="field">
           <label for="appId">App ID</label>
-          <input id="appId" name="appId" inputmode="numeric" autocomplete="off" required>
+          <input id="appId" name="appId" autocomplete="off" autocapitalize="off" spellcheck="false" required>
         </div>
         <div class="field">
           <label for="token">Personal access token</label>

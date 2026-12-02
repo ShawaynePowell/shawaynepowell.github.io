@@ -468,3 +468,68 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .board-list li { grid-template-columns: 22px 40px minmax(0, 1fr) 120px 76px; min-height: 60px; }
 @media (max-width: 599px) { .board-list li { grid-template-columns: 18px 36px minmax(0, 1fr) auto; } }
 .b-go small { font: 500 12px/1.2 var(--body); color: var(--muted); }
+
+/* ---------- position banner ---------- */
+.posbar { max-width: 1240px; margin: 0 auto; padding: 0 16px 8px; }
+.pos-in { all: unset; box-sizing: border-box; cursor: pointer; position: relative; overflow: hidden; width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--card-2); }
+.pos-in:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.posbar.up .pos-in { box-shadow: inset 0 0 0 1px rgba(47, 208, 138, .5); }
+.posbar.down .pos-in { box-shadow: inset 0 0 0 1px rgba(255, 90, 95, .5); }
+.pos-live { width: 10px; height: 10px; border-radius: 50%; background: var(--gold); animation: blink 1.2s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+.pos-what { display: grid; gap: 2px; min-width: 0; }
+.pos-what b { font: 600 14px/1.2 var(--num); }
+.pos-what small { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pos-pl { font: 700 22px/1 var(--num); font-variant-numeric: tabular-nums; }
+.posbar.up .pos-pl { color: var(--up); } .posbar.down .pos-pl { color: var(--down); }
+.pos-prog { position: absolute; left: 0; bottom: 0; height: 3px; width: var(--p); background: var(--gold); transition: width .5s linear; }
+
+/* ---------- bot stages ---------- */
+.stage { --bc: var(--bot, var(--lime)); }
+.stage-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.stage-head h3 { font-size: 16px; color: var(--bc); }
+.stage-price { font: 700 26px/1 var(--num); display: flex; align-items: baseline; gap: 8px; }
+.stage-price i { font: 500 12px/1 var(--body); font-style: normal; color: var(--muted); }
+.stage-note { margin-top: 14px; font-size: 14px; color: var(--text-2); line-height: 1.5; }
+.stage-note b { color: var(--text); font-family: var(--num); }
+.digit-stream { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin-top: 16px; }
+.digit-stream span { display: grid; place-items: center; height: 46px; border-radius: 12px; background: var(--well); font: 700 20px/1 var(--num); color: var(--muted); position: relative; }
+.digit-stream span.w { color: var(--up); }
+.digit-stream span.l { color: var(--down); }
+.digit-stream span.fired { box-shadow: inset 0 0 0 2px var(--bc); }
+.digit-stream span.fired::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--bc); }
+.digit-stream span.now { background: var(--card-2); transform: scale(1.06); }
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 16px; }
+.slot { display: grid; gap: 4px; padding: 12px; border-radius: 14px; background: var(--well); min-height: 84px; align-content: start; }
+.slot b { font: 700 13px/1 var(--num); color: var(--muted); }
+.slot span { font: 600 14px/1.2 var(--num); }
+.slot small { font: 600 13px/1.2 var(--num); color: var(--muted); }
+.slot.open { box-shadow: inset 0 0 0 1px var(--gold); } .slot.open small { color: var(--gold); }
+.slot.won { background: rgba(47, 208, 138, .12); } .slot.won small { color: var(--up); }
+.slot.lost { background: rgba(255, 90, 95, .12); } .slot.lost small { color: var(--down); }
+.slot.idle span { color: var(--muted); }
+.digit-board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.digit-board span { display: grid; place-items: center; gap: 2px; padding: 10px 4px; border-radius: 14px; background: var(--well); }
+.digit-board b { font: 700 26px/1 var(--num); }
+.digit-board small { font: 600 11px/1.1 var(--body); color: var(--muted); text-align: center; }
+.digit-board .over { background: rgba(127, 178, 255, .14); } .digit-board .over b { color: #7FB2FF; }
+.digit-board .under { background: rgba(47, 208, 138, .14); } .digit-board .under b { color: var(--up); }
+.digit-board .both { background: rgba(245, 215, 110, .16); } .digit-board .both b { color: var(--gold); }
+.digit-board .none { background: rgba(255, 90, 95, .12); } .digit-board .none b { color: var(--down); }
+.digit-board .now { box-shadow: inset 0 0 0 2px var(--text); }
+.band { width: 100%; height: 170px; margin-top: 16px; display: block; background: var(--well); border-radius: 14px; }
+.band .px { fill: none; stroke: var(--text); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.band .bar { stroke-width: 1.6; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.band .bar.hi { stroke: var(--up); } .band .bar.lo { stroke: var(--down); }
+.band text { font: 600 10px var(--num); fill: var(--text-2); }
+.band .dot { fill: var(--bc); }
+.run-meter { display: flex; gap: 8px; margin-top: 2px; }
+.run-meter span { flex: 1 1 0; height: 54px; border-radius: 14px; background: var(--well); display: grid; place-items: center; font: 700 22px/1 var(--num); color: var(--muted); transition: background-color .15s; }
+.run-meter.up span.on { background: rgba(47, 208, 138, .2); color: var(--up); }
+.run-meter.down span.on { background: rgba(255, 90, 95, .2); color: var(--down); }
+.run-text { font-size: 14px; }
+@media (min-width: 1024px) { #view-digits .stage { grid-row: 1 / span 3; position: sticky; top: 168px; } }
+
+/* pop-ups sit just above the bottom bar so they never cover the position banner */
+.toasts { top: auto; bottom: calc(150px + env(safe-area-inset-bottom)); }
+@media (min-width: 760px) { .toasts { bottom: calc(96px + env(safe-area-inset-bottom)); } }

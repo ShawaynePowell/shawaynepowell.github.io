@@ -196,7 +196,6 @@ export function initTrade(app) {
     else note.textContent = `${acc.account_type === 'demo' ? 'Demo' : 'Real'} · ${marketName(market.symbol)} · ${durLabel()}`;
     hi.disabled = !can || !(both ? q?.both?.ok : q?.hi?.ok);
     lo.disabled = !can || !q?.lo?.ok;
-    $('aStart').disabled = !st.autoOn && (!can || !(both ? q?.both?.ok : q?.hi?.ok));
   }
   app.renderChartBar = renderChartBar;
   const durLabel = () => (st.dur.u === 't' ? `${st.dur.d} ticks` : `${st.dur.d}${st.dur.u}`);
@@ -226,9 +225,6 @@ export function initTrade(app) {
     const pill = $('aState');
     pill.textContent = st.autoOn ? 'On' : 'Off';
     pill.className = 'pill' + (st.autoOn ? ' on' : '');
-    $('aStart').textContent = st.autoOn ? 'Stop auto-trade' : 'Start auto-trade';
-    $('aStart').classList.toggle('stop', !!st.autoOn);
-    $('aStart').classList.toggle('primary', !st.autoOn);
     // worst case for the auto bot (Higher side as the reference; Lower prices almost the same)
     const q = st.quotes;
     const a = q ? (q.both || q.hi) : null;
@@ -245,7 +241,8 @@ export function initTrade(app) {
   }
   app.renderAuto = renderAuto;
 
-  $('aStart').addEventListener('click', () => {
+  // Trend Breaker start/stop (driven by the bottom bar). auto=false places one trade on the next break.
+  function startTrend(auto = true) {
     if (st.autoOn) { trendEng.stop('Trend Breaker stopped. Open trades still settle on their own.'); return; }
     if (app.runningBot()) { toast('error', 'Another bot is running. One bot runs at a time.'); return; }
     const syms = watchSymbols();
@@ -269,14 +266,15 @@ export function initTrade(app) {
     };
     trendEng.log(`Trend Breaker started: watching ${watchCount()} on ${trend.interval ? `${trend.interval}s` : '1-tick'} candles${trend.requireEngulfing ? ', engulfing candle required' : ''}.`);
     toast('info', `Auto-trade on. Watching ${esc(watchCount())} for a line break.`);
-    trendEng.start(trend, autoRisk(tradeBot('higher')), { auto: true }).finally(() => {
+    trendEng.start(trend, autoRisk(tradeBot('higher')), { auto }).finally(() => {
       st.autoOn = false;
       hub.only([]);
       renderAuto(); renderChartBar(); app.renderBots?.();
     });
     app.renderBots?.();
     renderAuto(); renderChartBar();
-  });
+  }
+  const trendReady = () => ($('tDouble').checked ? !!st.quotes?.both?.ok : !!st.quotes?.hi?.ok);
 
   // ---------- open trades ----------
   function chartTrades() {
@@ -284,7 +282,7 @@ export function initTrade(app) {
       barrier: p.barrier !== null && p.barrier !== undefined ? Number(p.barrier) : null,
       entry: p.entry_spot ? Number(p.entry_spot) : null, entryEpoch: p.entry_spot_time || p.date_start,
       start: p.date_start, expiry: p.date_expiry, profit: Number(p.profit || 0), now: p.current_spot_time,
-      unit: p.tick_count ? 't' : 's', ticks: p.tick_count, ticksDone: p.tick_stream?.length,
+      unit: p.tick_count ? 't' : 's', ticks: p.tick_count, ticksDone: Math.min(p.tick_stream?.length ?? 0, p.tick_count || 0),
     }));
   }
   const NAMES = { HIGHER: 'Higher', LOWER: 'Lower', CALL: 'Higher', PUT: 'Lower', ONETOUCH: 'Touch' }; // match the buttons
@@ -305,7 +303,7 @@ export function initTrade(app) {
       return `<li><span class="o-name">${esc(name)} · ${esc(marketName(p.underlying_symbol))}<span class="res open">Open</span></span>
         <span class="o-pl ${pl >= 0 ? 'pos' : 'neg'}">${signed(pl)}</span>
         <span class="o-sub">Stake ${Number(p.buy_price).toFixed(2)} · pays ${Number(p.payout).toFixed(2)}</span>
-        <span class="o-time">${p.tick_count ? `${p.tick_stream?.length ?? 0}/${p.tick_count} ticks` : left !== null ? `${left}s left` : ''}</span></li>`;
+        <span class="o-time">${p.tick_count ? `${Math.min(p.tick_stream?.length ?? 0, p.tick_count)}/${p.tick_count} ticks` : left !== null ? `${left}s left` : ''}</span></li>`;
     }).concat(recent.map((t) => `<li class="settled"><span class="o-name">${esc(NAMES[t.type] || t.label)} · ${esc(marketName(t.symbol))}<span class="res ${t.status}">${t.status === 'won' ? 'Won' : 'Lost'}</span></span>
         <span class="o-pl ${t.profit >= 0 ? 'pos' : 'neg'}">${signed(t.profit)}</span>
         <span class="o-sub">Stake ${t.buyPrice.toFixed(2)}${t.label.includes('(sold)') ? ' · sold early' : ''}</span>
@@ -314,6 +312,31 @@ export function initTrade(app) {
   }
   app.renderTradesList = renderTrades;
 
+  // ---------- position banner: always visible while any trade is open ----------
+  function renderPosBar() {
+    const bar = $('posBar');
+    const open = [...st.open.values()];
+    if (!open.length) { bar.hidden = true; return; }
+    const pl = open.reduce((a, p) => a + Number(p.profit || 0), 0);
+    const staked = open.reduce((a, p) => a + Number(p.buy_price || 0), 0);
+    const p = open[open.length - 1];
+    const now = p.current_spot_time || Date.now() / 1000;
+    let progress = 0, when = '';
+    if (p.tick_count) { const d = Math.min(p.tick_stream?.length ?? 0, p.tick_count); progress = d / p.tick_count; when = `${d}/${p.tick_count} ticks`; }
+    else if (p.date_expiry && p.date_start) { const tot = p.date_expiry - p.date_start; const el = Math.min(tot, Math.max(0, now - p.date_start)); progress = el / tot; when = `${Math.max(0, Math.round(tot - el))}s left`; }
+    const name = NAMES[p.contract_type] || S.contractLabel(p.contract_type, p.barrier);
+    bar.hidden = false;
+    bar.className = `posbar ${pl >= 0 ? 'up' : 'down'}`;
+    bar.innerHTML = `<button type="button" class="pos-in" id="posGo" aria-label="Open trades: ${open.length}, floating ${signed(pl)}">
+      <span class="pos-live" aria-hidden="true"></span>
+      <span class="pos-what"><b>${open.length > 1 ? `${open.length} trades open` : `In trade: ${esc(name)}`}</b><small>${esc(marketName(p.underlying_symbol))} · ${when} · staked ${staked.toFixed(2)}</small></span>
+      <span class="pos-pl">${signed(pl)}</span>
+      <span class="pos-prog" style="--p:${(progress * 100).toFixed(1)}%"></span>
+    </button>`;
+  }
+  $('posBar').addEventListener('click', () => document.querySelector('.positions')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+  app.openPocs = () => [...st.open.values()];
+
   // ---------- pop-ups ----------
   function toast(kind, html) {
     const el = document.createElement('div');
@@ -321,18 +344,34 @@ export function initTrade(app) {
     el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     el.innerHTML = `<span class="dot" aria-hidden="true"></span><span>${html}</span>`;
     $('toasts').prepend(el);
-    while ($('toasts').children.length > 3) $('toasts').lastChild.remove();
+    while ($('toasts').children.length > 2) $('toasts').lastChild.remove();
     setTimeout(() => el.remove(), kind === 'error' ? 7000 : 4500);
   }
   app.toast = toast;
+  // One pop-up per batch: contracts bought or settled together are grouped (Bulk Trader buys several at once).
+  const pending = new Map();
   app.onTrade = (kind, tx) => {
-    const name = `${NAMES[tx.type] || esc(tx.label)} · ${esc(marketName(tx.symbol))}${tx.bot && tx.bot !== 'manual' ? ` <span class="t-bot">${BOT_NAMES[tx.bot] || ''}</span>` : ''}`;
-    if (kind === 'bought') toast('info', `Bought ${name} for ${tx.buyPrice.toFixed(2)}.`);
-    else if (tx.status === 'won') { toast('won', `<b>Won ${signed(tx.profit)}</b> ${name}`); try { navigator.vibrate?.(60); } catch { /* not supported */ } }
-    else if (tx.status === 'lost') { toast('lost', `<b>Lost ${signed(tx.profit)}</b> ${name}`); try { navigator.vibrate?.([40, 60, 40]); } catch { /* not supported */ } }
+    const key = `${kind}:${tx.bot}:${tx.batch}`;
+    const g = pending.get(key) || { kind, txs: [] };
+    g.txs.push(tx);
+    clearTimeout(g.timer);
+    g.timer = setTimeout(() => { pending.delete(key); popup(g.kind, g.txs); }, 350);
+    pending.set(key, g);
     renderTrades();
     app.renderBots?.();
   };
+  function popup(kind, txs) {
+    const tx = txs[0];
+    const labels = [...new Set(txs.map((t) => NAMES[t.type] || t.label))];
+    const what = txs.length > 1 && labels.length === 1 ? `${txs.length} × ${esc(labels[0])}` : labels.map(esc).join(' + ');
+    const name = `${what} · ${esc(marketName(tx.symbol))}${tx.bot && tx.bot !== 'manual' ? ` <span class="t-bot">${BOT_NAMES[tx.bot] || ''}</span>` : ''}`;
+    if (kind === 'bought') { toast('info', `Bought ${name} for ${txs.reduce((a, t) => a + t.buyPrice, 0).toFixed(2)}.`); return; }
+    const settled = txs.filter((t) => t.status === 'won' || t.status === 'lost');
+    if (!settled.length) return;
+    const pl = settled.reduce((a, t) => a + t.profit, 0);
+    if (pl >= 0) { toast('won', `<b>${settled.length > 1 ? 'Net' : 'Won'} ${signed(pl)}</b> ${name}`); try { navigator.vibrate?.(60); } catch { /* not supported */ } }
+    else { toast('lost', `<b>${settled.length > 1 ? 'Net' : 'Lost'} ${signed(pl)}</b> ${name}`); try { navigator.vibrate?.([40, 60, 40]); } catch { /* not supported */ } }
+  }
 
   // ---------- live auto status (every second) ----------
   function renderLive() {
@@ -356,9 +395,9 @@ export function initTrade(app) {
 
   app.onContract = (poc) => {
     if (poc.is_sold === 1) st.open.delete(poc.contract_id); else st.open.set(poc.contract_id, poc);
-    renderTrades(); refreshChart();
+    renderTrades(); renderPosBar(); refreshChart(); app.renderStage?.();
   };
-  setInterval(() => { if (st.open.size) { renderTrades(); chart.render(); } }, 1000);
+  setInterval(() => { if (st.open.size) { renderTrades(); renderPosBar(); chart.render(); } }, 1000);
 
   // first paint
   chart.setDrawings(loadDrawings());
@@ -366,5 +405,5 @@ export function initTrade(app) {
   renderTrades();
   renderChartBar();
   renderAuto();
-  return { refreshChart, renderChartBar, priceNow, setInterval: setInterval_ };
+  return { refreshChart, renderChartBar, priceNow, setInterval: setInterval_, startTrend, trendReady, trendOn: () => !!st.autoOn };
 }
