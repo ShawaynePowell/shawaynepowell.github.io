@@ -18,8 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=6d3f0562fd">
-<script type="module" src="js/app.js?v=6d3f0562fd"></script>
+<link rel="stylesheet" href="styles.css?v=dfe4c4f7b3">
+<script type="module" src="js/app.js?v=dfe4c4f7b3"></script>
 </head>
 <body data-tab="chart" data-page="manual">
 <a class="skip" href="#main">Skip to trading</a>
@@ -391,6 +391,11 @@
       </div>
       <div class="trades-total" id="tradesTotal" aria-live="polite" hidden></div>
       <ul class="open-list" id="openList"><li class="empty">No trades yet. Tap Higher or Lower below.</li></ul>
+    </section>
+
+    <section class="card bot-log" aria-labelledby="h-botlog" data-pages="auto trend scalp speed bulk hybrid touch">
+      <div class="card-head"><h2 id="h-botlog">Bot log</h2></div>
+      <ol class="journal" id="botLog" aria-live="polite"></ol>
     </section>
 
   <div class="view" id="view-board" hidden>

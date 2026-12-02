@@ -1,7 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=6d3f0562fd';
-import { takeProfitFor } from './accu.js?v=6d3f0562fd';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=6d3f0562fd';
+import * as S from './strategies.js?v=dfe4c4f7b3';
+import { takeProfitFor } from './accu.js?v=dfe4c4f7b3';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=dfe4c4f7b3';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';

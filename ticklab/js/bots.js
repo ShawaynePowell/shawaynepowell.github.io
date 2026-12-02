@@ -1,11 +1,11 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=6d3f0562fd';
-import { marketName } from './market.js?v=6d3f0562fd';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=6d3f0562fd';
-import { triggerMatches, hybridCheck } from './strategies.js?v=6d3f0562fd';
-import { MARKETS } from './market.js?v=6d3f0562fd';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=6d3f0562fd';
-import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=6d3f0562fd';
+import * as S from './strategies.js?v=dfe4c4f7b3';
+import { marketName } from './market.js?v=dfe4c4f7b3';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=dfe4c4f7b3';
+import { triggerMatches, hybridCheck } from './strategies.js?v=dfe4c4f7b3';
+import { MARKETS } from './market.js?v=dfe4c4f7b3';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=dfe4c4f7b3';
+import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=dfe4c4f7b3';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -830,7 +830,18 @@ export function initBots(app) {
   });
 
   // ---------- render all ----------
-  function renderAll() { renderBar(); renderHead(); renderBotBar(); renderBoard(); if (SCHEMA[st.page]) renderCard(); renderStage(); renderFit(); app.renderTradesList?.(); }
+  // ---------- bot log: what this page's bot did and why (newest first) ----------
+  function renderBotLog() {
+    const box = $('botLog'), e = app.engines[st.page];
+    if (!box || !e) return;
+    const rows = e.journal.slice(0, 12);
+    box.innerHTML = rows.length
+      ? rows.map((j) => `<li><time>${j.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time><span class="${j.level}">${esc(j.text)}</span></li>`).join('')
+      : '<li><span class="muted">Nothing yet. What this bot does and why shows here.</span></li>';
+  }
+  app.renderBotLog = renderBotLog;
+
+  function renderAll() { renderBar(); renderHead(); renderBotBar(); renderBoard(); if (SCHEMA[st.page]) renderCard(); renderStage(); renderFit(); renderBotLog(); app.renderTradesList?.(); }
   app.renderBots = () => { app.renderSession?.(); renderBar(); renderHead(); renderBotBar(); renderBoard(); renderStage(); app.renderTradesList?.(); };
   const prevAccount = app.renderAccount;
   app.renderAccount = () => { prevAccount?.(); renderBotBar(); };

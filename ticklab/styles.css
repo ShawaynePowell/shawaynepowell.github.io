@@ -618,3 +618,5 @@ body[data-page="manual"] { padding-bottom: calc(156px + env(safe-area-inset-bott
 .smart-rank b { color: var(--text, #e8ecf1); }
 .smart-rank .gain { color: var(--up, #2ecc71); }
 .smart-rank .cost { color: var(--down); }
+.bot-log .journal { max-height: 260px; font-size: 13px; }
+.journal .j-bot { color: var(--muted); font-weight: 600; margin-right: 4px; }

@@ -1,8 +1,8 @@
 // Rendering and events. Reads state from the app/engine, never talks to Deriv directly.
-import * as S from './strategies.js?v=6d3f0562fd';
-import { ApiError } from './api.js?v=6d3f0562fd';
-import { MARKETS } from './market.js?v=6d3f0562fd';
-import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=6d3f0562fd';
+import * as S from './strategies.js?v=dfe4c4f7b3';
+import { ApiError } from './api.js?v=dfe4c4f7b3';
+import { MARKETS } from './market.js?v=dfe4c4f7b3';
+import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=dfe4c4f7b3';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fallback = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fallback; };
@@ -723,9 +723,12 @@ export function initUI(app) {
   }
   app.renderResults = renderResults;
 
+  // Every bot's events, newest first, each tagged with the bot it came from.
   function renderJournal() {
-    $('journal').innerHTML = engine.journal.length
-      ? engine.journal.slice(0, 150).map((j) => `<li><time>${j.at.toLocaleTimeString()}</time><span class="${j.level}">${esc(j.text)}</span></li>`).join('')
+    const all = Object.entries(app.engines).flatMap(([id, e]) => e.journal.map((j) => ({ ...j, bot: BOT_LABEL[id] || id })))
+      .sort((a, b) => b.at - a.at).slice(0, 150);
+    $('journal').innerHTML = all.length
+      ? all.map((j) => `<li><time>${j.at.toLocaleTimeString()}</time><span class="${j.level}"><b class="j-bot">${esc(j.bot)}</b> ${esc(j.text)}</span></li>`).join('')
       : '<li><span class="muted">Nothing yet. Events appear here as you trade.</span></li>';
   }
   app.renderJournal = renderJournal;
