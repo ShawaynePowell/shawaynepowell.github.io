@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=d21ce2077e';
-import { MARKETS, marketName } from './market.js?v=d21ce2077e';
-import { Chart } from './chart.js?v=d21ce2077e';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=d21ce2077e';
-import { assess } from './engine.js?v=d21ce2077e';
-import { pickBest } from './strength.js?v=d21ce2077e';
+import * as S from './strategies.js?v=08c587c511';
+import { MARKETS, marketName } from './market.js?v=08c587c511';
+import { Chart } from './chart.js?v=08c587c511';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=08c587c511';
+import { assess } from './engine.js?v=08c587c511';
+import { pickBest } from './strength.js?v=08c587c511';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };

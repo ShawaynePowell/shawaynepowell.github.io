@@ -1,7 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=d21ce2077e';
-import { takeProfitFor } from './accu.js?v=d21ce2077e';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=d21ce2077e';
+import * as S from './strategies.js?v=08c587c511';
+import { takeProfitFor } from './accu.js?v=08c587c511';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=08c587c511';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -582,6 +582,10 @@ export class Engine {
     try {
       do {
         let batchBot = bot;
+        if (bot.next) { // bots that choose their market (and settings) before every batch
+          batchBot = await bot.next();
+          if (!batchBot || !this.running) break;
+        }
         if (bot.kind === 'speed') {
           const fired = await this.waitForTrigger(bot.trigger);
           if (!fired) break;
