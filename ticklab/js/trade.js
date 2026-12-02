@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=2b2c78cbef';
-import { MARKETS, marketName } from './market.js?v=2b2c78cbef';
-import { Chart } from './chart.js?v=2b2c78cbef';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=2b2c78cbef';
-import { assess } from './engine.js?v=2b2c78cbef';
-import { pickBest } from './strength.js?v=2b2c78cbef';
+import * as S from './strategies.js?v=6d3f0562fd';
+import { MARKETS, marketName } from './market.js?v=6d3f0562fd';
+import { Chart } from './chart.js?v=6d3f0562fd';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=6d3f0562fd';
+import { assess } from './engine.js?v=6d3f0562fd';
+import { pickBest } from './strength.js?v=6d3f0562fd';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -608,7 +608,8 @@ export function initTrade(app) {
     const hits = t.legs.filter((l) => l.status === 'won').length;
     const name = touch ? 'Touch + Touch' : t.legs.map((l) => l.label).join(' + ');
     const what = touch
-      ? (hits === 2 ? 'both lines touched' : hits === 1 ? `${t.legs[0].status === 'won' ? 'upper' : 'lower'} line touched, so the other leg expired` : 'neither line touched')
+      ? (t.legs.some((l) => /\(sold\)/.test(l.label)) ? `closed at the target${hits ? ` after the ${t.legs[0].status === 'won' ? 'upper' : 'lower'} line was touched` : ''}`
+        : hits === 2 ? 'both lines touched' : hits === 1 ? `${t.legs[0].status === 'won' ? 'upper' : 'lower'} line touched, so the other leg expired` : 'neither line touched')
       : (hits === 2 ? 'both legs won' : hits === 1 ? 'one leg won, covering both stakes' : 'the digit landed between: both lost');
     const stake = t.legs.reduce((a, l) => a + l.buyPrice, 0);
     return `<li class="settled"><span class="o-name">${esc(name)} · ${esc(marketName(t.symbol))}<span class="res ${t.status}">${t.status === 'won' ? 'Won' : 'Lost'}</span></span>

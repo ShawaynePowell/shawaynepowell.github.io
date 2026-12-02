@@ -1,11 +1,11 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=2b2c78cbef';
-import { marketName } from './market.js?v=2b2c78cbef';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=2b2c78cbef';
-import { triggerMatches, hybridCheck } from './strategies.js?v=2b2c78cbef';
-import { MARKETS } from './market.js?v=2b2c78cbef';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=2b2c78cbef';
-import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=2b2c78cbef';
+import * as S from './strategies.js?v=6d3f0562fd';
+import { marketName } from './market.js?v=6d3f0562fd';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=6d3f0562fd';
+import { triggerMatches, hybridCheck } from './strategies.js?v=6d3f0562fd';
+import { MARKETS } from './market.js?v=6d3f0562fd';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=6d3f0562fd';
+import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=6d3f0562fd';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -112,6 +112,7 @@ const SCHEMA = {
     { id: 'mult', label: 'Distance', type: 'select', value: '1.6', options: TOUCH_MULTIPLES.map((m) => [String(m), `${m}× tick spread`]) },
     { id: 'ticks', label: 'Within', type: 'select', value: '5', options: digits(5, 10).map(([v]) => [v, `${v} ticks`]) },
     { id: 'target', label: 'Profit per win', type: 'number', value: 1, min: 0.1, step: 0.5 },
+    { id: 'closeAt', label: 'Close the pair as soon as it’s up by the profit per win', type: 'switch', value: true },
     ...RISK(true).map((f) => (f.id === 'pause' ? { ...f, value: 8 } : f)), // 8 seconds between pairs
   ],
 };
@@ -281,7 +282,7 @@ export function initBots(app) {
     if (id === 'bulk') return { kind: 'digit', contract_type: c.contract, barrier: noBarrier(c) ? null : digit(c.contract, +c.digit), duration: 1, stake: +c.stake, count: Math.min(20, Math.max(1, Math.round(+c.count))) };
     if (id === 'hybrid') return { kind: 'hybrid', a: +c.a, b: +c.b, target: +c.target };
     if (id === 'touch') {
-      const bot = { kind: 'touch2', offset: market.sigma(100) * +c.mult, duration: +c.ticks, target: +c.target };
+      const bot = { kind: 'touch2', offset: market.sigma(100) * +c.mult, duration: +c.ticks, target: +c.target, closeAt: !!c.closeAt };
       if (!c.autoPick) return bot;
       return {
         ...bot,

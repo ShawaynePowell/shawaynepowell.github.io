@@ -1,8 +1,8 @@
 // Rendering and events. Reads state from the app/engine, never talks to Deriv directly.
-import * as S from './strategies.js?v=2b2c78cbef';
-import { ApiError } from './api.js?v=2b2c78cbef';
-import { MARKETS } from './market.js?v=2b2c78cbef';
-import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=2b2c78cbef';
+import * as S from './strategies.js?v=6d3f0562fd';
+import { ApiError } from './api.js?v=6d3f0562fd';
+import { MARKETS } from './market.js?v=6d3f0562fd';
+import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=6d3f0562fd';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fallback = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fallback; };

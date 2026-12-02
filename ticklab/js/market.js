@@ -1,5 +1,5 @@
 // Live ticks, last-digit statistics, volatility estimate and quote helpers (public socket, no auth).
-import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=2b2c78cbef';
+import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=6d3f0562fd';
 
 export const MARKETS = [
   { symbol: 'R_10', name: 'Volatility 10' },

@@ -1,7 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=2b2c78cbef';
-import { takeProfitFor } from './accu.js?v=2b2c78cbef';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=2b2c78cbef';
+import * as S from './strategies.js?v=6d3f0562fd';
+import { takeProfitFor } from './accu.js?v=6d3f0562fd';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=6d3f0562fd';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -335,6 +335,7 @@ export class Engine {
       ok: true, target, ratios: [r1, r2],
       legs: legs.map((l, i) => ({ ...l, stake: stakes[i], symbol: legSymbol, currency })),
       cost: S.round2(stakes[0] + stakes[1]),
+      closeAt: bot.kind === 'touch2' && bot.closeAt ? target : 0, // Touch Hunter: close the pair once it's up by the target
     };
   }
 
@@ -365,7 +366,7 @@ export class Engine {
     return r.buy;
   }
 
-  settle(sock, contractId, tp = 0) {
+  settle(sock, contractId, tp = 0, watch = null) {
     return new Promise((resolve, reject) => {
       let done = false;
       let handle = null;
@@ -373,6 +374,7 @@ export class Engine {
       const update = (poc) => {
         this.live.set(contractId, poc);
         this.onContract?.(poc);
+        watch?.(poc, false);
         // Take profit: sell back to Deriv once profit reaches the target (price 0 = at market).
         if (tp > 0 && !selling && poc.is_sold !== 1 && poc.is_valid_to_sell === 1 && Number(poc.profit) >= tp) {
           selling = true;
@@ -386,6 +388,7 @@ export class Engine {
         done = true;
         this.live.delete(contractId);
         this.onContract?.(poc);
+        watch?.(poc, true);
         handle?.forget();
         resolve(poc);
       };
@@ -451,9 +454,29 @@ export class Engine {
     this.onChange?.();
     if (!bought.length) throw new Error(buys.find((b) => b.status === 'rejected')?.reason.message || 'No contracts were bought.');
 
+    // Pair close: once the legs together are up by the target (finished legs at their result, open legs at what
+    // Deriv would pay back now), sell every leg still open. Without it, a touched pair shows the target plus the
+    // other leg's leftover value, which then drains to nothing as that leg expires.
+    const pair = plan.closeAt > 0 && bought.length > 1 ? { pl: new Map(), open: new Map(), selling: false, done: false } : null;
+    const watch = !pair ? null : (tx) => (poc, final) => {
+      pair.pl.set(tx.contractId, Number(poc.profit || 0));
+      if (final) pair.open.delete(tx.contractId); else pair.open.set(tx.contractId, poc);
+      if (pair.done || pair.selling || pair.pl.size < bought.length) return;
+      const total = S.round2([...pair.pl.values()].reduce((a, b) => a + b, 0));
+      const sellable = [...pair.open.values()].filter((p) => p.is_valid_to_sell === 1 && p.is_sold !== 1);
+      if (total < plan.closeAt - 1e-9 || !sellable.length) return;
+      pair.selling = true;
+      this.log(`Pair is up ${S.fmtMoney(total)} (target ${S.fmtMoney(plan.closeAt)}): closing ${sellable.length === 1 ? 'the open leg' : 'both legs'} now.`, 'win');
+      Promise.allSettled(sellable.map((p) => sock.send({ sell: p.contract_id, price: 0 }))).then((rs) => {
+        rs.forEach((r, i) => { if (r.status === 'rejected') this.log(`Couldn’t close contract ${sellable[i].contract_id}: ${r.reason.message}`, 'warn'); });
+        pair.selling = false;
+        if (rs.every((r) => r.status === 'fulfilled')) pair.done = true;
+      });
+    };
+
     await Promise.all(bought.map(async (tx) => {
       try {
-        const poc = await this.settle(sock, tx.contractId, tx.tp);
+        const poc = await this.settle(sock, tx.contractId, tx.tp, watch?.(tx));
         tx.profit = Number(poc.profit);
         tx.status = poc.status === 'won' || tx.profit > 0 ? 'won' : 'lost';
         if (tx.growth) tx.closedBy = tx.profit > 0 ? 'tp' : 'out';
