@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=074039622e';
-import { MARKETS, marketName } from './market.js?v=074039622e';
-import { Chart } from './chart.js?v=074039622e';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=074039622e';
-import { assess } from './engine.js?v=074039622e';
-import { pickBest } from './strength.js?v=074039622e';
+import * as S from './strategies.js?v=2cea9da211';
+import { MARKETS, marketName } from './market.js?v=2cea9da211';
+import { Chart } from './chart.js?v=2cea9da211';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=2cea9da211';
+import { assess } from './engine.js?v=2cea9da211';
+import { pickBest } from './strength.js?v=2cea9da211';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -88,10 +88,7 @@ export function initTrade(app) {
       pill.textContent = status;
       pill.className = 'pill' + (/Below support/.test(status) ? ' down' : /Above resistance/.test(status) ? ' up' : '');
     }
-    // the last few finished trades on this market stay marked (entry → exit, won or lost)
-    const done = app.txs.filter((t) => t.symbol === market.symbol && (t.status === 'won' || t.status === 'lost') && t.exitTime).slice(0, 8)
-      .map((t) => ({ entryTime: t.entryTime, exitTime: t.exitTime, entry: Number(t.entry), exit: Number(t.exit), profit: t.profit }));
-    chart.setData({ mode: 'candles', candles, interval: gap, pip: market.pip, lines: st.showLines ? st.lines : [], lineCandles: st.lineCandles, trades: chartTrades(), done });
+    chart.setData({ mode: 'candles', candles, interval: gap, pip: market.pip, lines: st.showLines ? st.lines : [], lineCandles: st.lineCandles, trades: chartTrades() });
   }
   market.on((type) => {
     if (type === 'reset') { st.linesAt = null; st.lines = []; chart.setDrawings(loadDrawings()); renderDrawList(); }
@@ -562,7 +559,13 @@ export function initTrade(app) {
     const mine = (bot) => !page || page === 'manual' || page === 'board' || bot === page || bot === 'manual' || bot === undefined;
     const open = [...st.open.values()].filter((p) => mine(botOf.get(p.contract_id)));
     const openIds = new Set(open.map((p) => p.contract_id));
-    const recent = app.txs.filter((t) => (t.status === 'won' || t.status === 'lost') && !openIds.has(t.contractId) && mine(t.bot)).slice(0, 6);
+    const settled = app.txs.filter((t) => (t.status === 'won' || t.status === 'lost') && !openIds.has(t.contractId) && mine(t.bot));
+    const recent = settled.slice(0, 6);
+    // running total of every finished trade in this list (not just the six shown)
+    const won = settled.filter((t) => t.profit > 0).length, total = S.round2(settled.reduce((a, t) => a + t.profit, 0));
+    const tot = $('tradesTotal');
+    tot.hidden = !settled.length;
+    tot.innerHTML = settled.length ? `<span>${won} won · ${settled.length - won} lost</span><span>Total <b class="${total > 0 ? 'pos' : total < 0 ? 'neg' : ''}">${signed(total)}</b></span>` : '';
     const rows = open.map((p) => {
       const pl = Number(p.profit || 0);
       const left = p.date_expiry ? Math.max(0, Math.round(p.date_expiry - (p.current_spot_time || now))) : null; // Deriv's clock, not the device's

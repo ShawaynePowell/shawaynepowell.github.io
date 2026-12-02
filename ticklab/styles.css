@@ -609,3 +609,8 @@ body[data-page="manual"] { padding-bottom: calc(156px + env(safe-area-inset-bott
 .ss-wrap { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.06); }
 .ss-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ss-head .switch { margin: 0; }
+
+.trades-total { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 10px 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--card-2); font: 600 13px/1.2 var(--num); color: var(--text-2); }
+.trades-total b { font-size: 17px; color: var(--text); }
+.trades-total b.pos { color: var(--up, #2FD08A); }
+.trades-total b.neg { color: var(--down, #FF5A5F); }

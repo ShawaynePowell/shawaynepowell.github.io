@@ -1,5 +1,5 @@
 // Canvas chart: candles or tick line, auto trend lines, drawings (draggable), open trades with live P/L.
-import { lineAt } from './trend.js?v=074039622e';
+import { lineAt } from './trend.js?v=2cea9da211';
 
 const C = {
   up: '#2FD08A', down: '#FF5A5F', grid: 'rgba(255,255,255,0.05)', axis: '#8B93A1', text: '#F2F4F7',
@@ -47,7 +47,9 @@ export class Chart {
     const vis = mode === 'ticks' ? ticks.filter((t) => t.epoch >= leftT) : candles.filter((c) => c.epoch + interval >= leftT);
     let lo = Infinity, hi = -Infinity;
     for (const v of vis) { lo = Math.min(lo, v.low ?? v.quote); hi = Math.max(hi, v.high ?? v.quote); }
-    for (const t of this.data.trades) if (t.barrier && !t.away) { lo = Math.min(lo, t.barrier); hi = Math.max(hi, t.barrier); }
+    for (const t of this.data.trades) if (!t.away && (t.barrier || t.entry)) {
+      const v = t.barrier || t.entry; lo = Math.min(lo, v); hi = Math.max(hi, v);
+    }
     if (!isFinite(lo)) { lo = 0; hi = 1; }
     const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.001 || 1;
     lo -= pad; hi += pad;
@@ -154,27 +156,13 @@ export class Chart {
     if (this.pending) this.drawShape(this.pending, L, true);
     ctx.restore();
 
-    // finished trades: entry → exit, green for a win, red for a loss, with the result
-    for (const d of this.data.done || []) {
-      if (!d.entryTime || !d.exitTime || !d.entry || !d.exit || d.exitTime < L.leftT) continue;
-      const x1 = L.x(d.entryTime), y1 = L.y(d.entry), x2 = Math.min(L.plotW - 4, L.x(d.exitTime)), y2 = L.y(d.exit);
-      const col = d.profit >= 0 ? C.up : C.down;
-      ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
-      ctx.fillStyle = col;
-      ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.arc(x2, y2, 4.5, 0, 7); ctx.fill();
-      ctx.font = '600 11px "Inter Tight", Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-      ctx.fillText(`${d.profit >= 0 ? '+' : '−'}${Math.abs(d.profit).toFixed(2)}`, x2, y2 - 7);
-      ctx.font = '500 11px "Inter Tight", Inter, system-ui, sans-serif'; ctx.textBaseline = 'middle';
-    }
     // open trades: barrier, entry, badge
     const now = Date.now() / 1000;
     const trades = this.data.trades;
     trades.filter((t) => !t.away).forEach((t, k) => {
       if (t.barrier) {
         const y = L.y(t.barrier);
-        ctx.strokeStyle = C.barrier; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(t.entryEpoch ? Math.max(0, L.x(t.entryEpoch)) : 0, y); ctx.lineTo(L.plotW, y); ctx.stroke(); ctx.setLineDash([]);
+        ctx.strokeStyle = C.barrier; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(L.plotW, y); ctx.stroke(); ctx.lineWidth = 1;
         tag(ctx, L.plotW + 2, y, t.barrier.toFixed(pip), C.barrier, '#1a1500');
       }
       // take profit / stop loss levels (Multipliers). Far-off levels sit at the edge with an arrow,
@@ -184,8 +172,14 @@ export class Chart {
         const off = yRaw < top ? '↑' : yRaw > bottom ? '↓' : '';
         const y = Math.min(bottom, Math.max(top, yRaw));
         const col = lv.kind === 'tp' ? C.up : C.down;
-        if (!off) { ctx.strokeStyle = col; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(t.entryEpoch ? Math.max(0, L.x(t.entryEpoch)) : 0, y); ctx.lineTo(L.plotW, y); ctx.stroke(); ctx.setLineDash([]); }
+        if (!off) { ctx.strokeStyle = col; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(L.plotW, y); ctx.stroke(); ctx.setLineDash([]); }
         tag(ctx, L.plotW + 2, y, `${lv.kind === 'tp' ? 'TP' : 'SL'}${off || ' '}${lv.price.toFixed(pip)}`, col, '#0b0d10');
+      }
+      // a horizontal line at the entry price for as long as the trade is open (Rise/Fall's barrier is the entry, so it's drawn once)
+      if (t.entry && !(t.barrier && Math.abs(t.barrier - t.entry) < 1e-9)) {
+        const y = L.y(t.entry);
+        ctx.strokeStyle = C.barrier; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(L.plotW, y); ctx.stroke(); ctx.lineWidth = 1;
+        tag(ctx, L.plotW + 2, y, t.entry.toFixed(pip), C.barrier, '#1a1500');
       }
       if (t.entryEpoch && t.entry) {
         ctx.beginPath(); ctx.arc(L.x(t.entryEpoch), L.y(t.entry), 4.5, 0, 7); ctx.fillStyle = C.barrier; ctx.fill();
