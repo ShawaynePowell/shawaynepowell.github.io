@@ -1,0 +1,391 @@
+// Pure functions only: no DOM, no network, no clock. Everything here is unit tested.
+
+export const MIN_STAKE = 0.35;
+export const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+/** Round up to the cent, tolerant of float noise (7.31 stays 7.31). */
+export function ceil2(x) {
+  return Math.ceil(x * 100 - 1e-7) / 100;
+}
+export function round2(x) {
+  return Math.round((x + Number.EPSILON) * 100) / 100;
+}
+
+/** Last digit of a quote as Deriv displays it (pip_size decimals, trailing zeros kept). */
+export function lastDigit(quote, pipSize) {
+  const s = Number(quote).toFixed(pipSize);
+  return Number(s[s.length - 1]);
+}
+
+// ---------- digit contracts ----------
+
+export const DIGIT_TYPES = ['DIGITEVEN', 'DIGITODD', 'DIGITOVER', 'DIGITUNDER', 'DIGITDIFF', 'DIGITMATCH'];
+
+/** Digits that make a digit contract win. */
+export function winSet(contractType, barrier) {
+  const b = Number(barrier);
+  switch (contractType) {
+    case 'DIGITEVEN': return DIGITS.filter((d) => d % 2 === 0);
+    case 'DIGITODD': return DIGITS.filter((d) => d % 2 === 1);
+    case 'DIGITOVER': return DIGITS.filter((d) => d > b);
+    case 'DIGITUNDER': return DIGITS.filter((d) => d < b);
+    case 'DIGITDIFF': return DIGITS.filter((d) => d !== b);
+    case 'DIGITMATCH': return DIGITS.filter((d) => d === b);
+    default: throw new Error(`Not a digit contract: ${contractType}`);
+  }
+}
+
+/** Exact chance a digit contract wins: each last digit is equally likely (1 in 10). */
+export function digitWinProb(contractType, barrier) {
+  return winSet(contractType, barrier).length / 10;
+}
+
+export function isDigitType(t) {
+  return DIGIT_TYPES.includes(t);
+}
+
+/** Valid barriers per digit type (Over 0–8, Under 1–9, Differs/Matches 0–9). */
+export function digitBarriers(contractType) {
+  if (contractType === 'DIGITOVER') return [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  if (contractType === 'DIGITUNDER') return [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  if (contractType === 'DIGITDIFF' || contractType === 'DIGITMATCH') return DIGITS;
+  return [null];
+}
+
+export function contractLabel(contractType, barrier) {
+  const names = {
+    DIGITEVEN: 'Even', DIGITODD: 'Odd', DIGITOVER: 'Over', DIGITUNDER: 'Under',
+    DIGITDIFF: 'Differs', DIGITMATCH: 'Matches', ONETOUCH: 'Touch', NOTOUCH: 'No touch',
+  };
+  const n = names[contractType] || contractType;
+  return barrier === null || barrier === undefined || barrier === '' ? n : `${n} ${barrier}`;
+}
+
+// ---------- odds, cost, expected value ----------
+
+/** Payout ratio R: what one unit of stake returns on a win (stake included). */
+export function payoutRatio(payout, askPrice) {
+  return askPrice > 0 ? payout / askPrice : 0;
+}
+
+/** Cost per $100 staked = (1 − p × R) × 100. Positive means you lose that much on average. */
+export function costPer100(p, R) {
+  return (1 - p * R) * 100;
+}
+
+/** Expected result of a set of contracts: Σ stake_i × (p_i × R_i − 1). Exact by linearity. */
+export function expectedValue(legs) {
+  return legs.reduce((s, l) => s + l.stake * (l.p * l.R - 1), 0);
+}
+
+/**
+ * Touch chance implied by Deriv's own prices. A touch and a no-touch at the same barrier
+ * should add up to 100%; the excess is Deriv's margin, which we strip proportionally.
+ * Without the no-touch price we fall back to 1/R, which overstates the chance.
+ */
+export function impliedTouchProb(rTouch, rNoTouch) {
+  const a = rTouch > 0 ? 1 / rTouch : 0;
+  if (!(rNoTouch > 0)) return { p: a, margin: null, exact: false };
+  const b = 1 / rNoTouch;
+  return { p: a / (a + b), margin: a + b - 1, exact: true };
+}
+
+// ---------- two-leg sizing ----------
+
+/**
+ * Size two legs so that if either one wins alone, the batch nets `target`.
+ * X = target / (1 − 1/R1 − 1/R2), stake_i = ceil2(X / R_i), at least MIN_STAKE.
+ */
+export function twoLegStakes({ target, r1, r2, minStake = MIN_STAKE }) {
+  if (!(target > 0)) return { ok: false, reason: 'Enter a profit per win above zero.' };
+  if (!(r1 > 1) || !(r2 > 1)) {
+    return { ok: false, reason: 'Waiting for prices from Deriv for both legs.' };
+  }
+  const denom = 1 - 1 / r1 - 1 / r2;
+  if (denom <= 0) {
+    return {
+      ok: false,
+      reason:
+        'These two legs pay too little together. One of them wins so often that their combined ' +
+        'payout can never cover both stakes, so no stake size reaches your target. ' +
+        'Use a wider offset or legs that leave some outcomes uncovered.',
+    };
+  }
+  const x = target / denom;
+  const s1 = Math.max(ceil2(x / r1), minStake);
+  const s2 = Math.max(ceil2(x / r2), minStake);
+  const total = round2(s1 + s2);
+  return {
+    ok: true,
+    x,
+    stakes: [s1, s2],
+    total,
+    netIf: [round2(s1 * r1 - total), round2(s2 * r2 - total)],
+    netIfBoth: round2(s1 * r1 + s2 * r2 - total),
+    netIfNone: -total,
+  };
+}
+
+/**
+ * Hybrid: DIGITOVER A + DIGITUNDER B on the same tick. Returns the per-digit outcome.
+ * Refuses when the two win sets cover every digit: one leg always wins, so you only pay margin.
+ */
+export function hybridCheck(a, b) {
+  const over = winSet('DIGITOVER', a);
+  const under = winSet('DIGITUNDER', b);
+  const covered = new Set([...over, ...under]);
+  if (covered.size === 10) {
+    return {
+      ok: false,
+      reason:
+        `Over ${a} and Under ${b} together cover every digit, so one leg always wins and you ` +
+        'pay Deriv’s margin on both. Pick barriers that leave at least one digit uncovered.',
+    };
+  }
+  const both = over.filter((d) => under.includes(d));
+  const neither = DIGITS.filter((d) => !covered.has(d));
+  return { ok: true, over, under, both, neither, pOver: over.length / 10, pUnder: under.length / 10 };
+}
+
+/** Exact outcome table for a hybrid batch with given stakes and ratios. */
+export function hybridOutcome({ a, b, stakes, ratios }) {
+  const total = stakes[0] + stakes[1];
+  let ev = 0;
+  let pLoseBoth = 0;
+  for (const d of DIGITS) {
+    const w1 = d > a ? stakes[0] * ratios[0] : 0;
+    const w2 = d < b ? stakes[1] * ratios[1] : 0;
+    const net = w1 + w2 - total;
+    ev += net / 10;
+    if (!w1 && !w2) pLoseBoth += 0.1;
+  }
+  return { ev, pLoseBoth: round2(pLoseBoth * 100) / 100, pWinAny: 1 - pLoseBoth };
+}
+
+// ---------- martingale and risk ----------
+
+/** Stake for a single-leg bot at a martingale step (0 = first batch). */
+export function martingaleStake(base, multiplier, step) {
+  return Math.max(ceil2(base * multiplier ** step), MIN_STAKE);
+}
+
+/** Target for a two-leg bot: first batch uses the base target, later steps recover losses + extra. */
+export function recoveryTarget(baseTarget, lossSoFar, extra, step) {
+  return step === 0 ? baseTarget : round2(lossSoFar + extra);
+}
+
+/**
+ * Advance martingale state after a batch.
+ * risk: { martingale, maxSteps } — maxSteps counts recovery batches after the first loss.
+ */
+export function nextMartingale(state, batchNet, risk) {
+  if (batchNet >= 0 || !risk.martingale) return { step: 0, lossSoFar: 0, busted: false };
+  const lossSoFar = round2(state.lossSoFar - batchNet);
+  const step = state.step + 1;
+  if (step > risk.maxSteps) return { step: 0, lossSoFar: 0, busted: true, lostSequence: lossSoFar };
+  return { step, lossSoFar, busted: false };
+}
+
+/**
+ * Worst case for a single-leg bot: every step loses.
+ * count = contracts per batch (they settle on the same tick, so they win or lose together).
+ */
+export function worstCaseSingle({ base, multiplier, maxSteps, martingale, count = 1, p, R }) {
+  const steps = martingale ? maxSteps : 0;
+  const sequence = [];
+  let totalLoss = 0;
+  for (let k = 0; k <= steps; k++) {
+    const stake = martingaleStake(base, multiplier, k);
+    const cost = round2(stake * count);
+    totalLoss = round2(totalLoss + cost);
+    sequence.push({ step: k, stake, cost });
+  }
+  const q = 1 - p;
+  return {
+    sequence,
+    totalLoss,
+    batches: steps + 1,
+    probAllLose: q ** (steps + 1),
+    evPerBatch: round2(expectedValue([{ stake: base * count, p, R }])),
+    maxBatchCost: sequence[sequence.length - 1].cost,
+  };
+}
+
+/**
+ * Worst case for a two-leg bot (Touch + Touch or Hybrid).
+ * pLose = chance a batch loses both legs; legs = [{p, R}, {p, R}] for the expected value.
+ */
+export function worstCaseTwoLeg({ target, extra, maxSteps, martingale, r1, r2, pLose, legs }) {
+  const steps = martingale ? maxSteps : 0;
+  const sequence = [];
+  let lossSoFar = 0;
+  for (let k = 0; k <= steps; k++) {
+    const t = recoveryTarget(target, lossSoFar, extra, k);
+    const sz = twoLegStakes({ target: t, r1, r2 });
+    if (!sz.ok) return { ok: false, reason: sz.reason };
+    lossSoFar = round2(lossSoFar + sz.total);
+    sequence.push({ step: k, target: t, stakes: sz.stakes, cost: sz.total });
+  }
+  const first = twoLegStakes({ target, r1, r2 });
+  const ev = legs
+    ? expectedValue([
+        { stake: first.stakes[0], p: legs[0].p, R: r1 },
+        { stake: first.stakes[1], p: legs[1].p, R: r2 },
+      ])
+    : null;
+  return {
+    ok: true,
+    sequence,
+    totalLoss: lossSoFar,
+    batches: steps + 1,
+    probAllLose: pLose ** (steps + 1),
+    evPerBatch: ev === null ? null : round2(ev),
+    maxBatchCost: sequence[sequence.length - 1].cost,
+  };
+}
+
+/** "1 in N" wording for a probability. */
+export function oneIn(p) {
+  if (!(p > 0)) return 'never';
+  if (p >= 0.5) return `${Math.round(p * 100)}% of the time`;
+  const n = 1 / p;
+  if (n < 10) return `about 1 in ${n.toFixed(1).replace(/\.0$/, '')}`;
+  const mag = 10 ** Math.max(0, Math.floor(Math.log10(n)) - 1); // two significant figures
+  return `about 1 in ${Math.round(n / mag) * mag}`;
+}
+
+/**
+ * Risk check before a batch. Returns a reason string to stop, or null to go ahead.
+ */
+export function riskCheck({ batchCost, risk, sessionPL, todayPL, balance, isReal, allowReal }) {
+  if (isReal && !allowReal) {
+    return 'Real-money trades are off. Switch on “Allow real-money trades” to place them.';
+  }
+  if (risk.maxStake > 0 && batchCost > risk.maxStake + 1e-9) {
+    return `This batch costs ${batchCost.toFixed(2)}, above your max stake per batch of ${risk.maxStake.toFixed(2)}. Lower the stake or raise the limit.`;
+  }
+  if (risk.dailyLoss > 0 && todayPL <= -risk.dailyLoss + 1e-9) {
+    return `Stopped: you are down ${Math.abs(todayPL).toFixed(2)} today, at your daily loss limit.`;
+  }
+  if (risk.dailyLoss > 0 && todayPL - batchCost < -risk.dailyLoss - 1e-9) {
+    return `Stopped: losing this batch (${batchCost.toFixed(2)}) would take you past your daily loss limit.`;
+  }
+  if (risk.takeProfit > 0 && sessionPL >= risk.takeProfit - 1e-9) {
+    return `Stopped: you are up ${sessionPL.toFixed(2)}, which reached your take-profit.`;
+  }
+  if (balance !== null && balance !== undefined && batchCost > balance + 1e-9) {
+    return `This batch costs ${batchCost.toFixed(2)} but the balance is ${Number(balance).toFixed(2)}.`;
+  }
+  return null;
+}
+
+// ---------- market statistics ----------
+
+/** Count of each last digit over the most recent `window` digits. */
+export function digitCounts(digits, window) {
+  const slice = digits.slice(-window);
+  const counts = new Array(10).fill(0);
+  for (const d of slice) counts[d]++;
+  return { counts, total: slice.length, pct: counts.map((c) => (slice.length ? (c / slice.length) * 100 : 0)) };
+}
+
+/** Standard deviation of tick-to-tick changes over the last n+1 quotes. */
+export function perTickSigma(quotes, n = 100) {
+  const q = quotes.slice(-(n + 1));
+  if (q.length < 3) return 0;
+  const diffs = [];
+  for (let i = 1; i < q.length; i++) diffs.push(q[i] - q[i - 1]);
+  const mean = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+  const v = diffs.reduce((a, b) => a + (b - mean) ** 2, 0) / (diffs.length - 1);
+  return Math.sqrt(v);
+}
+
+/** Relative barrier string for an offset, at the market's pip size: "+0.23" / "-0.23". */
+export function offsetBarrier(offset, pipSize, sign) {
+  const pip = 10 ** -pipSize;
+  const v = Math.max(Math.round(offset / pip) * pip, pip);
+  return `${sign < 0 ? '-' : '+'}${v.toFixed(pipSize)}`;
+}
+
+/** Share of recent digits matching each side, for the bulk trader buttons. */
+export function sideFrequency(digits, contractType, barrier, window = 100) {
+  const slice = digits.slice(-window);
+  if (!slice.length) return 0;
+  const set = new Set(winSet(contractType, barrier));
+  return (slice.filter((d) => set.has(d)).length / slice.length) * 100;
+}
+
+// ---------- Speedbot trigger ----------
+
+/**
+ * trigger: { mode: 'every' } | { mode: 'digit', digit } |
+ *          { mode: 'run', n, cond: 'even'|'odd'|'over'|'under', x }
+ */
+export function triggerMatches(trigger, digits) {
+  if (!digits.length) return false;
+  if (trigger.mode === 'every') return true;
+  if (trigger.mode === 'digit') return digits[digits.length - 1] === Number(trigger.digit);
+  if (trigger.mode === 'run') {
+    const n = Math.max(1, Number(trigger.n) || 1);
+    if (digits.length < n) return false;
+    const x = Number(trigger.x);
+    const test = {
+      even: (d) => d % 2 === 0,
+      odd: (d) => d % 2 === 1,
+      over: (d) => d > x,
+      under: (d) => d < x,
+    }[trigger.cond];
+    return !!test && digits.slice(-n).every(test);
+  }
+  return false;
+}
+
+// ---------- results ----------
+
+export function summarize(txs) {
+  let pl = 0, won = 0, lost = 0, staked = 0, payout = 0;
+  for (const t of txs) {
+    if (t.status !== 'won' && t.status !== 'lost') continue;
+    pl += t.profit;
+    staked += t.buyPrice;
+    payout += t.status === 'won' ? t.payout : 0;
+    if (t.status === 'won') won++; else lost++;
+  }
+  const n = won + lost;
+  return { pl: round2(pl), won, lost, winRate: n ? (won / n) * 100 : 0, staked: round2(staked), payout: round2(payout) };
+}
+
+export function toCSV(rows, columns) {
+  const esc = (v) => {
+    const s = v === null || v === undefined ? '' : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [columns.map((c) => esc(c.label)).join(','), ...rows.map((r) => columns.map((c) => esc(r[c.key])).join(','))].join('\n');
+}
+
+export function fmtMoney(v, currency = '') {
+  const n = Number(v);
+  const s = Math.abs(n).toFixed(2);
+  return `${n < 0 ? '−' : ''}${s}${currency ? ` ${currency}` : ''}`;
+}
+
+/**
+ * Are your settled trades beating break-even, or is it luck? Uses each trade's own payout ratio.
+ * Break-even win rate = 1 / average R. The ± is a 95% margin for the observed win rate.
+ */
+export function trackRecord(txs) {
+  const done = txs.filter((t) => (t.status === 'won' || t.status === 'lost') && t.buyPrice > 0 && t.payout > 0);
+  const n = done.length;
+  if (!n) return null;
+  const wins = done.filter((t) => t.status === 'won').length;
+  const avgR = done.reduce((s, t) => s + t.payout / t.buyPrice, 0) / n;
+  const be = 1 / avgR;
+  const rate = wins / n;
+  const margin = 1.96 * Math.sqrt(Math.max(rate * (1 - rate), 0.0001) / n);
+  let verdict;
+  if (n < 30) verdict = 'Too few trades to tell skill from luck. Results this early are mostly chance.';
+  else if (rate - margin > be) verdict = 'Above break-even by more than luck usually explains. Keep checking: on synthetic indices this rarely lasts.';
+  else if (rate + margin < be) verdict = 'Below break-even by more than luck explains. This setup is losing money.';
+  else verdict = rate >= be ? 'Above break-even so far, but within what luck alone produces.' : 'Below break-even so far, within what luck alone produces.';
+  return { n, wins, rate, margin, breakEven: be, verdict };
+}
