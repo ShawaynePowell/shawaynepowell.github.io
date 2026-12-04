@@ -1,12 +1,12 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=9239ef3f96';
-import { marketName } from './market.js?v=9239ef3f96';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=9239ef3f96';
-import { triggerMatches, hybridCheck } from './strategies.js?v=9239ef3f96';
-import { MARKETS } from './market.js?v=9239ef3f96';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=9239ef3f96';
-import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=9239ef3f96';
-import { DIGIT_SETUPS, rankDigitSetups, rankHybrids, rankByPayout, preferCurrent, AUTO_WAIT } from './autopick.js?v=9239ef3f96';
+import * as S from './strategies.js?v=81bcfa2e8f';
+import { marketName } from './market.js?v=81bcfa2e8f';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=81bcfa2e8f';
+import { triggerMatches, hybridCheck } from './strategies.js?v=81bcfa2e8f';
+import { MARKETS } from './market.js?v=81bcfa2e8f';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=81bcfa2e8f';
+import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=81bcfa2e8f';
+import { DIGIT_SETUPS, rankDigitSetups, rankHybrids, rankByPayout, preferCurrent, AUTO_WAIT } from './autopick.js?v=81bcfa2e8f';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
