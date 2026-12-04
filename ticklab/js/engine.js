@@ -1,7 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=c7cca164a5';
-import { takeProfitFor } from './accu.js?v=c7cca164a5';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=c7cca164a5';
+import * as S from './strategies.js?v=9239ef3f96';
+import { takeProfitFor } from './accu.js?v=9239ef3f96';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=9239ef3f96';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -64,11 +64,27 @@ export async function assess({ bot, risk, pricer, market, currency }) {
     const m = S.multOdds({ stake: bot.stake, multiplier: bot.multiplier, tp: bot.tp, sl: bot.sl, commission: q.commission, sigma: market.sigma?.(100) || 0, price: market.quotes?.at(-1) || 0 });
     return { ok: true, exact: false, mult: true, multiplier: bot.multiplier, ...m, batchCost: S.round2(bot.stake), commission: q.commission };
   }
+  if (bot.kind === 'tie') {
+    // Jump 100 tie edge: 1-tick Rise-or-equal / Fall-or-equal, won on a tick that doesn't move
+    const sym = bot.symbol || symbol;
+    const q = await pricer.price({ symbol: sym, contract_type: bot.contract_type, duration: 1, unit: 't', stake: bot.stake, currency, ttl: 20_000 });
+    if (q.error) return { ok: false, reason: q.error };
+    const price = market.symbol === sym ? Number(market.quotes.at(-1)) : 0;
+    if (!(price > 0)) return { ok: false, reason: `Waiting for ${sym} prices…` };
+    const e = S.tieEdge({ price, R: q.R, pip: market.pip ? 10 ** -market.pip : 0.01 });
+    const worst = S.worstCaseSingle({ base: bot.stake, multiplier: 1, maxSteps: 0, martingale: false, count: 1, p: e.p, R: q.R });
+    const ok = e.ev >= (bot.minEdge ?? 0.01);
+    return {
+      ok, tie: true, exact: false, winP: e.p, R: q.R, cost100: S.costPer100(e.p, q.R), batchCost: S.round2(bot.stake), worst,
+      pLose: 1 - e.p, netWin: S.round2(bot.stake * (q.R - 1)), price, tieP: e.tie, maxPrice: e.maxPrice, ev: e.ev,
+      reason: ok ? '' : `No edge right now: ${sym} is at ${price.toFixed(2)} and Deriv pays ${q.R.toFixed(3)}, so it would win about ${(e.p * 100).toFixed(1)}% against ${(e.needs * 100).toFixed(1)}% needed. It only trades below about ${(e.maxPrice - 1).toFixed(1)}.`,
+    };
+  }
   if (bot.kind === 'digit' || bot.kind === 'speed') {
     const p = S.digitWinProb(bot.contract_type, bot.barrier);
     const q = await pricer.price({ symbol, contract_type: bot.contract_type, barrier: bot.barrier, duration: bot.duration || 1, stake: bot.stake, currency });
     if (q.error) return { ok: false, reason: q.error };
-    const count = bot.kind === 'speed' ? 1 : bot.count || 1;
+    const count = bot.count || 1;
     const worst = S.worstCaseSingle({ base: bot.stake, multiplier: risk.multiplier, maxSteps: risk.maxSteps, martingale: risk.martingale, count, p, R: q.R });
     return {
       ok: true, exact: true, winP: p, R: q.R, cost100: S.costPer100(p, q.R),
@@ -264,9 +280,15 @@ export class Engine {
   async planBatch(bot, risk) {
     const currency = this.getAccount()?.currency || 'USD';
     const symbol = this.market.symbol;
+    if (bot.kind === 'tie') {
+      const m = this.marketFor(bot.symbol || symbol);
+      const stake = Math.max(this.baseStake(bot.stake, risk), S.MIN_STAKE);
+      const leg = { contract_type: bot.contract_type, duration: 1, unit: 't', stake, symbol: m.symbol, currency, label: bot.contract_type === 'PUTE' ? 'Fall or equal 1t' : 'Rise or equal 1t' };
+      return { ok: true, legs: [leg], cost: S.round2(stake) };
+    }
     if (bot.kind === 'digit' || bot.kind === 'speed') {
       const stake = risk.martingale ? S.martingaleStake(this.baseStake(bot.stake, risk), risk.multiplier, this.m.step) : Math.max(this.baseStake(bot.stake, risk), S.MIN_STAKE);
-      const count = bot.kind === 'speed' ? 1 : bot.count || 1;
+      const count = bot.count || 1;
       const leg = { contract_type: bot.contract_type, barrier: bot.barrier, duration: bot.duration || 1, stake, symbol, currency };
       return { ok: true, legs: Array.from({ length: count }, () => ({ ...leg })), cost: S.round2(stake * count) };
     }
@@ -409,6 +431,7 @@ export class Engine {
       sock.subscribe({ proposal_open_contract: 1, contract_id: contractId }, (msg) => {
         const poc = msg.proposal_open_contract;
         if (!poc || poc.contract_id !== contractId) return;
+        globalThis.__pocProbe?.push({ at: Date.now(), ...poc }); // research only: off unless a study sets window.__pocProbe = []
         if (poc.is_sold === 1) finish(poc); else update(poc);
       }, { persistent: false, onDrop: poll }).then((h) => { handle = h; if (done) h.forget(); }).catch((e) => {
         if (e.code === 'Disconnected' || e.code === 'Timeout') poll(); else if (!done) { done = true; reject(e); }

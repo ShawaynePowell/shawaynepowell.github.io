@@ -1,5 +1,5 @@
 // Live ticks, last-digit statistics, volatility estimate and quote helpers (public socket, no auth).
-import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=c7cca164a5';
+import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=9239ef3f96';
 
 export const MARKETS = [
   { symbol: 'R_10', name: 'Volatility 10' },
@@ -18,7 +18,9 @@ export const MARKETS = [
   { symbol: 'RDBULL', name: 'Bull Market' },
   { symbol: 'RDBEAR', name: 'Bear Market' },
 ];
-export const marketName = (sym) => MARKETS.find((m) => m.symbol === sym)?.name || sym;
+/** Markets only the Jump Edge bot uses (kept out of the scanners, whose Rise/Fall signals would pick them). */
+export const EXTRA_MARKETS = [{ symbol: 'JD100', name: 'Jump 100' }];
+export const marketName = (sym) => [...MARKETS, ...EXTRA_MARKETS].find((m) => m.symbol === sym)?.name || sym;
 
 const MAX_TICKS = 5000; // the most ticks_history returns in one call
 

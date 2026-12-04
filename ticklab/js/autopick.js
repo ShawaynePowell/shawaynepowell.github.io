@@ -4,7 +4,7 @@
 // Rise/Fall pays 1.916 on Vol 100 and 1.883 on Vol 10), while the chance of winning doesn't: every last digit is
 // equally likely and every index is a random walk. So the best choice is the one with the highest
 // average return  p × payout − 1  (always slightly negative: that's Deriv's margin).
-import { digitWinProb, digitBarriers, hybridCheck, hybridOutcome, twoLegStakes } from './strategies.js?v=c7cca164a5';
+import { digitWinProb, digitBarriers, hybridCheck, hybridOutcome, twoLegStakes } from './strategies.js?v=9239ef3f96';
 
 /** Every digit setup worth pricing. Differs pays the same for every digit, so one stands for all ten. */
 export const DIGIT_SETUPS = [

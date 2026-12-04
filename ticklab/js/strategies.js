@@ -137,6 +137,31 @@ export function impliedTouchProb(rTouch, rNoTouch) {
   return { p: a / (a + b), margin: a + b - 1, exact: true };
 }
 
+// ---------- Jump 100 tie edge ----------
+// When an index's price is low, one pip is large next to a typical tick move, so many ticks don't move at all.
+// "Rise or equal" (CALLE) / "Fall or equal" (PUTE) over 1 tick wins on a tie, but Deriv pays a fixed ratio.
+const erfA = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
+const PhiN = (x) => 0.5 * (1 + erfA(x / Math.SQRT2));
+const phiN = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
+const YEAR_S = 365 * 24 * 3600;
+/** Chance the next pip-rounded tick equals this one when the hidden price moves N(0, sdPips²) per tick. */
+export function tieProb(sdPips) {
+  if (!(sdPips > 0)) return 1;
+  return 2 * ((PhiN(1 / sdPips) - 0.5) - sdPips * (phiN(0) - phiN(1 / sdPips)));
+}
+/**
+ * Odds of a 1-tick Rise-or-equal / Fall-or-equal at `price` (stated vol, seconds per tick, pip) against payout ratio R.
+ * Returns the tie chance, win chance, break-even, expected return per $1, and the price above which it stops paying.
+ */
+export function tieEdge({ price, R, vol = 1, secs = 1, pip = 0.01 }) {
+  const sdAt = (x) => (x * vol * Math.sqrt(secs / YEAR_S)) / pip;
+  const pAt = (x) => (1 + tieProb(sdAt(x))) / 2;
+  const tie = tieProb(sdAt(price)), p = (1 + tie) / 2;
+  let lo = 0.01, hi = 1e6; // win chance falls as the price rises; find where p × R = 1
+  if (R > 1) { for (let i = 0; i < 80; i++) { const mid = Math.sqrt(lo * hi); if (pAt(mid) * R >= 1) lo = mid; else hi = mid; } }
+  return { tie, p, needs: R > 0 ? 1 / R : 1, ev: p * R - 1, maxPrice: R > 1 ? lo : 0 };
+}
+
 // ---------- limits worked out from the stake ----------
 
 /** A run stops once it's up or down this many stakes (risk two to make two). */
