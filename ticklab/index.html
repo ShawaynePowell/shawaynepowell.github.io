@@ -18,8 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=81bcfa2e8f">
-<script type="module" src="js/app.js?v=81bcfa2e8f"></script>
+<link rel="stylesheet" href="styles.css?v=4033d5261c">
+<script type="module" src="js/app.js?v=4033d5261c"></script>
 </head>
 <body data-tab="chart" data-page="manual">
 <a class="skip" href="#main">Skip to trading</a>
@@ -58,7 +58,7 @@
   <section class="card bothead" id="botHead" aria-live="polite"></section>
 
   <div class="view" id="view-chart">
-    <section class="card chart-card" aria-labelledby="h-chart" data-pages="manual auto trend scalp jump">
+    <section class="card chart-card" aria-labelledby="h-chart" data-pages="manual auto trend scalp jump jump2">
       <div class="chart-head">
         <div class="quote">
           <h2 id="h-chart" class="sr-only">Live chart</h2>
@@ -170,7 +170,7 @@
       <p class="fine">Line breaks don’t predict the next move: in testing on real Deriv history they won about 50% of the time, like a coin flip, against the 51.2% needed to break even. Use demo first.</p>
     </section>
 
-    <section class="card botcard" id="botCardChart" data-pages="scalp auto jump" aria-label="Bot settings"></section>
+    <section class="card botcard" id="botCardChart" data-pages="scalp auto jump jump2" aria-label="Bot settings"></section>
     <section class="card fit-card" id="fitCard" data-pages="scalp auto" aria-labelledby="h-fit" aria-live="polite"></section>
   </div>
 
@@ -368,7 +368,7 @@
     </section>
   </div>
 
-    <section class="card positions" aria-labelledby="h-open" data-pages="manual auto trend scalp speed bulk hybrid touch jump lab">
+    <section class="card positions" aria-labelledby="h-open" data-pages="manual auto trend scalp speed bulk hybrid touch jump jump2 lab">
       <div class="card-head">
         <h2 id="h-open">Trades</h2>
         <div class="head-btns">

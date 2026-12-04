@@ -162,6 +162,73 @@ export function tieEdge({ price, R, vol = 1, secs = 1, pip = 0.01 }) {
   return { tie, p, needs: R > 0 ? 1 / R : 1, ev: p * R - 1, maxPrice: R > 1 ? lo : 0 };
 }
 
+// ---------- Jump Edge 2.0 watchdogs (they protect the edge; they don't add any) ----------
+
+/**
+ * Share of recent ticks that didn't move, from displayed quotes (numbers or strings), compared at `pipDigits`.
+ * With `epochs`, only back-to-back ticks (`step` seconds apart; default the smallest gap seen) count: after a dropped connection the stream has
+ * gaps, and comparing ticks across a gap would make the market look as if it ties less than it does.
+ */
+export function observedTies(quotes, pipDigits = 2, epochs = null, step = null) {
+  const P = 10 ** pipDigits, q = (quotes || []).map((x) => Math.round(Number(x) * P));
+  if (epochs && step == null) { step = Infinity; for (let i = 1; i < epochs.length; i++) { const d = epochs[i] - epochs[i - 1]; if (d > 0 && d < step) step = d; } }
+  let ties = 0, n = 0;
+  for (let i = 1; i < q.length; i++) {
+    if (!Number.isFinite(q[i]) || !Number.isFinite(q[i - 1])) continue;
+    if (epochs && epochs.length === q.length && epochs[i] - epochs[i - 1] !== step) continue;
+    n++; if (q[i] === q[i - 1]) ties++;
+  }
+  return { n, ties, tie: n ? ties / n : 0 };
+}
+/**
+ * Live check of the tie edge from the ticks themselves (no model): win chance (1 + tie share) / 2 and its upper
+ * 95% bound. `below` is true when even the upper bound can't reach the payout's break-even.
+ */
+export function tieCheck({ tie, n, R }) {
+  const p = (1 + tie) / 2, se = n > 0 ? Math.sqrt(tie * (1 - tie) / n) / 2 : 1;
+  return { p, hi: p + 1.96 * se, needs: R > 0 ? 1 / R : 1, below: n >= 100 && p + 1.96 * se < (R > 0 ? 1 / R : 1) };
+}
+/**
+ * Drift alarm on real trade results (one-sided CUSUM). Each win/loss is scored for "winning at p0 (below break-even)"
+ * against "winning at p1 (what the edge says)"; the score resets at 0 and the alarm fires once it passes h.
+ * With p1 78.6%, p0 74.2% and h 4: a false alarm about once in 10,000 healthy trades; a break-even run is caught
+ * after ~800 trades on average, a 70% run after ~230.
+ */
+export function cusumDrift(results, { p1, p0, h = 4 }) {
+  if (!(p1 > p0) || !(p0 > 0) || !(p1 < 1)) return { s: 0, stop: false, n: 0, at: -1 };
+  const w = Math.log(p0 / p1), l = Math.log((1 - p0) / (1 - p1));
+  let s = 0, at = -1, n = 0;
+  for (const won of results || []) { n++; s = Math.max(0, s + (won ? w : l)); if (at < 0 && s > h) at = n; }
+  return { s, stop: at >= 0, n, at };
+}
+/** Kelly stake for a bet that wins `p` and pays ratio R (stake back included), as a share of `balance`. */
+export function kellyStake({ p, R, balance, fraction = 0.25 }) {
+  const b = R - 1, f = b > 0 ? Math.max(0, (p * b - (1 - p)) / b) : 0;
+  return { full: f, share: f * fraction, stake: round2(Math.max(0, balance || 0) * f * fraction) };
+}
+
+/**
+ * Jump Edge's run limits: down 25 stakes (room for ordinary losing streaks), and up either the user's own take
+ * profit or, when that's blank, 50 stakes.
+ */
+export function jumpLimits(cost, tp) {
+  const take = Number(tp) > 0 ? round2(Number(tp)) : round2(cost * 50);
+  return { takeProfit: take, maxLoss: round2(cost * 25), ownTp: Number(tp) > 0 };
+}
+/**
+ * True when the last `n` moves of back-to-back ticks all went in direction `dir` (−1 down, +1 up). A gap in the
+ * epochs (a missed tick) means we can't tell, so it returns false.
+ */
+export function movesInARow(quotes, epochs, n, dir = -1) {
+  const q = quotes || [], m = q.length;
+  if (!(n > 0) || m < n + 1) return false;
+  for (let k = m - n; k < m; k++) {
+    if (epochs && epochs.length === m && epochs[k] - epochs[k - 1] !== epochs[m - 1] - epochs[m - 2]) return false;
+    const d = Number(q[k]) - Number(q[k - 1]);
+    if (!(dir < 0 ? d < 0 : d > 0)) return false;
+  }
+  return true;
+}
 // ---------- limits worked out from the stake ----------
 
 /** A run stops once it's up or down this many stakes (risk two to make two). */

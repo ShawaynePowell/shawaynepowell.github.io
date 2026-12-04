@@ -1,8 +1,8 @@
 // Rendering and events. Reads state from the app/engine, never talks to Deriv directly.
-import * as S from './strategies.js?v=81bcfa2e8f';
-import { ApiError } from './api.js?v=81bcfa2e8f';
-import { MARKETS, EXTRA_MARKETS } from './market.js?v=81bcfa2e8f';
-import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=81bcfa2e8f';
+import * as S from './strategies.js?v=4033d5261c';
+import { ApiError } from './api.js?v=4033d5261c';
+import { MARKETS, EXTRA_MARKETS } from './market.js?v=4033d5261c';
+import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=4033d5261c';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fallback = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fallback; };
@@ -692,7 +692,7 @@ export function initUI(app) {
   $('market').addEventListener('change', () => app.changeMarket($('market').value));
 
   // ---------- results ----------
-  const BOT_LABEL = { manual: 'Manual', auto: 'Auto Trade', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', jump: 'Jump Edge', lab: 'Digit Lab' };
+  const BOT_LABEL = { manual: 'Manual', auto: 'Auto Trade', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', jump: 'Jump Edge', jump2: 'Jump Edge 2.0', lab: 'Digit Lab' };
   function renderResults() {
     const s = engine.summary();
     const today = engine.todayPL;
