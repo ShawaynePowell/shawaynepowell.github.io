@@ -1,7 +1,7 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=4033d5261c';
-import { takeProfitFor } from './accu.js?v=4033d5261c';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=4033d5261c';
+import * as S from './strategies.js?v=fdf079841c';
+import { takeProfitFor } from './accu.js?v=fdf079841c';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=fdf079841c';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -243,6 +243,7 @@ export class Engine {
     this.m = { step: 0, lossSoFar: 0 };
     this.sessionPL = 0;
     this.runPL = 0; // profit or loss since the current run started
+    this.runLow = 0; this.runHigh = 0; // the run's lowest and highest running total (kept after it stops, until the next start)
     this.runTrades = 0;
     this.running = false;
     this.busy = false;
@@ -533,7 +534,10 @@ export class Engine {
 
     const net = S.round2(bought.reduce((s, t) => s + (t.status === 'won' || t.status === 'lost' ? t.profit : 0), 0));
     this.sessionPL = S.round2(this.sessionPL + net);
-    if (this.running) { this.runPL = S.round2(this.runPL + net); this.runTrades += bought.length; }
+    if (this.running) {
+      this.runPL = S.round2(this.runPL + net); this.runTrades += bought.length;
+      this.runLow = Math.min(this.runLow, this.runPL); this.runHigh = Math.max(this.runHigh, this.runPL);
+    }
     this.addToday(net);
     if (!manual) this.m = S.nextMartingale(this.m, net, risk); // manual trades never touch auto's martingale
     this.log(`Batch ${batch} ${net >= 0 ? 'won' : 'lost'} ${S.fmtMoney(Math.abs(net))}.`, net >= 0 ? 'win' : 'loss');
@@ -636,7 +640,7 @@ export class Engine {
     if (this.running || this.busy) return;
     this.running = true;
     this.stopReason = '';
-    this.runPL = 0; this.runTrades = 0;
+    this.runPL = 0; this.runTrades = 0; this.runLow = 0; this.runHigh = 0;
     this.onChange?.();
     try {
       do {

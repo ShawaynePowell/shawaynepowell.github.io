@@ -1,12 +1,12 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=4033d5261c';
-import { marketName } from './market.js?v=4033d5261c';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=4033d5261c';
-import { triggerMatches, hybridCheck } from './strategies.js?v=4033d5261c';
-import { MARKETS } from './market.js?v=4033d5261c';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=4033d5261c';
-import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=4033d5261c';
-import { DIGIT_SETUPS, rankDigitSetups, rankHybrids, rankByPayout, preferCurrent, AUTO_WAIT } from './autopick.js?v=4033d5261c';
+import * as S from './strategies.js?v=fdf079841c';
+import { marketName } from './market.js?v=fdf079841c';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=fdf079841c';
+import { triggerMatches, hybridCheck } from './strategies.js?v=fdf079841c';
+import { MARKETS } from './market.js?v=fdf079841c';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=fdf079841c';
+import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=fdf079841c';
+import { DIGIT_SETUPS, rankDigitSetups, rankHybrids, rankByPayout, preferCurrent, AUTO_WAIT } from './autopick.js?v=fdf079841c';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -928,7 +928,25 @@ export function initBots(app) {
         <div><dt>Win rate</dt><dd>${n ? `${s.winRate.toFixed(0)}%` : '–'}</dd></div>
         <div><dt>Break-even</dt><dd>${tr ? `${(tr.breakEven * 100).toFixed(1)}%` : '–'}</dd></div>
       </dl>
+      ${runMeterHtml(b.id, running)}
       ${tr && n >= 1 ? `<p class="bh-verdict">${esc(tr.verdict)}</p>` : ''}`;
+  }
+  /** This run's total now, its lowest and highest point, on a bar from the loss limit to the profit limit. */
+  function runMeterHtml(id, running) {
+    const eng = app.engines[id];
+    if (!eng || !SCHEMA[id] || !(eng.runTrades > 0)) return '';
+    const r = riskFor(id), lo = -(r.maxLoss || Math.max(1, -eng.runLow)), hi = r.takeProfit || Math.max(1, eng.runHigh);
+    const at = (v) => Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100)).toFixed(1);
+    const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
+    return `<div class="run-meter-box" id="runMeter">
+        <div class="rm-head"><span>${running ? 'This run' : 'Last run'} · ${eng.runTrades} trade${eng.runTrades === 1 ? '' : 's'}</span><b class="${cls(eng.runPL)}">Now ${signed(eng.runPL)}</b></div>
+        <div class="rm-bar" role="img" aria-label="Lowest ${signed(eng.runLow)}, highest ${signed(eng.runHigh)}, now ${signed(eng.runPL)}">
+          <span class="rm-range" style="left:${at(eng.runLow)}%;width:${(at(eng.runHigh) - at(eng.runLow)).toFixed(1)}%"></span>
+          <i class="rm-zero" style="left:${at(0)}%"></i><i class="rm-now" style="left:${at(eng.runPL)}%"></i>
+        </div>
+        <div class="rm-ends"><span class="neg">Lowest ${signed(eng.runLow)}</span><span class="pos">Highest ${signed(eng.runHigh)}</span></div>
+        <div class="rm-ends rm-lim"><span>Stops at −${(-lo).toFixed(2)}</span><span>Stops at +${hi.toFixed(2)}</span></div>
+      </div>`;
   }
 
   // ---------- run bar for generic bots ----------
