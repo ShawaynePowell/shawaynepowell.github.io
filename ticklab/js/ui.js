@@ -1,8 +1,8 @@
 // Rendering and events. Reads state from the app/engine, never talks to Deriv directly.
-import * as S from './strategies.js?v=fdf079841c';
-import { ApiError } from './api.js?v=fdf079841c';
-import { MARKETS, EXTRA_MARKETS } from './market.js?v=fdf079841c';
-import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=fdf079841c';
+import * as S from './strategies.js?v=4c9f8961d2';
+import { ApiError } from './api.js?v=4c9f8961d2';
+import { MARKETS, EXTRA_MARKETS } from './market.js?v=4c9f8961d2';
+import { assess, findSetups, lowestCostId, DEFAULT_RISK, TOUCH_MULTIPLES } from './engine.js?v=4c9f8961d2';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fallback = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fallback; };
@@ -67,7 +67,7 @@ export function initUI(app) {
     return {
       ...DEFAULT_RISK,
       martingale: !!touch, maxSteps: 2, multiplier: 2, extra: ui.simpleTarget,
-      maxStake: 0, dailyLoss: num('sDown'), takeProfit: num('sUp'), pauseMs: 1000, stopOnBust: true,
+      maxStake: 0, takeProfit: num('sUp'), pauseMs: 1000, stopOnBust: true,
     };
   }
 
@@ -119,7 +119,7 @@ export function initUI(app) {
   function proRisk() {
     return {
       martingale: $('rMart').checked, maxSteps: Math.max(1, Math.round(num('rSteps', 3))), multiplier: Math.max(1, num('rMult', 2)),
-      extra: Math.max(0, num('rExtra', 1)), maxStake: Math.max(0, num('rMax', 0)), dailyLoss: Math.max(0, num('rDay', 0)),
+      extra: Math.max(0, num('rExtra', 1)), maxStake: Math.max(0, num('rMax', 0)),
       takeProfit: Math.max(0, num('rTp', 0)), pauseMs: Math.max(0, num('rPause', 1)) * 1000, stopOnBust: $('rBust').checked,
     };
   }
@@ -260,7 +260,7 @@ export function initUI(app) {
     if (isTargetSetup()) ui.simpleTarget = v; else ui.simpleStake = v;
     debouncedRefresh();
   });
-  ['sDown', 'sUp'].forEach((id) => $(id).addEventListener('input', () => renderWorst()));
+  ['sUp'].forEach((id) => $(id).addEventListener('input', () => renderWorst()));
 
   // ---------- assessments ----------
   let seq = 0;
@@ -692,7 +692,7 @@ export function initUI(app) {
   $('market').addEventListener('change', () => app.changeMarket($('market').value));
 
   // ---------- results ----------
-  const BOT_LABEL = { manual: 'Manual', auto: 'Auto Trade', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', jump: 'Jump Edge', jump2: 'Jump Edge 2.0', lab: 'Digit Lab' };
+  const BOT_LABEL = { manual: 'Manual', engine: 'Edge Engine', auto: 'Auto Trade', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', jump: 'Jump Edge', jump2: 'Jump Edge 2.0', peak: 'Tick Peak (test)', lab: 'Digit Lab' };
   function renderResults() {
     const s = engine.summary();
     const today = engine.todayPL;

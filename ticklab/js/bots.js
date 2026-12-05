@@ -1,12 +1,13 @@
 // Bot bar, per-bot pages and settings, per-bot results, and the leaderboard.
-import * as S from './strategies.js?v=fdf079841c';
-import { marketName } from './market.js?v=fdf079841c';
-import { assess, TOUCH_MULTIPLES } from './engine.js?v=fdf079841c';
-import { triggerMatches, hybridCheck } from './strategies.js?v=fdf079841c';
-import { MARKETS } from './market.js?v=fdf079841c';
-import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=fdf079841c';
-import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=fdf079841c';
-import { DIGIT_SETUPS, rankDigitSetups, rankHybrids, rankByPayout, preferCurrent, AUTO_WAIT } from './autopick.js?v=fdf079841c';
+import * as S from './strategies.js?v=4c9f8961d2';
+import { marketName } from './market.js?v=4c9f8961d2';
+import { assess, TOUCH_MULTIPLES } from './engine.js?v=4c9f8961d2';
+import { triggerMatches, hybridCheck } from './strategies.js?v=4c9f8961d2';
+import { MARKETS } from './market.js?v=4c9f8961d2';
+import { replayStrength, replayRun, scoreFit, chooseMarkets } from './fit.js?v=4c9f8961d2';
+import { GROWTH_RATES, statedVol, rankAccumulators, takeProfitFor, tickSigma, measuredSigma } from './accu.js?v=4c9f8961d2';
+import { initEdge } from './edge.js?v=4c9f8961d2';
+import { DIGIT_SETUPS, rankDigitSetups, rankHybrids, rankByPayout, preferCurrent, AUTO_WAIT } from './autopick.js?v=4c9f8961d2';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,6 +17,7 @@ const CFG_KEY = (id) => `ticklab.bot.${id}`;
 
 const ICON = {
   manual: '<path d="M7 3.5l11 8.2-4.6.9 2.9 5.6-2.3 1.2-2.9-5.6-3.5 3z"/>',
+  engine: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".5"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".75"/><path d="M12 12 19.4 6.6A9 9 0 0 0 12 3z" opacity=".85"/><circle cx="17" cy="15.5" r="2"/><circle cx="7.5" cy="9.5" r="1.5"/>',
   auto: '<path d="M11 2.5l2.3 6 6 2.3-6 2.3-2.3 6-2.3-6-6-2.3 6-2.3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" opacity=".7"/>',
   trend: '<path d="M3 16l5-5 4 3 4-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 5h6v6z"/><path d="M3 20h18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 3"/>',
   scalp: '<path d="M13.5 2 5 13.5h6L10 22l9-12h-6.2z"/>',
@@ -25,16 +27,19 @@ const ICON = {
   touch: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/>',
   jump: '<path d="M3 18h5l3-12 3 8 2-4h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
   jump2: '<path d="M3 18h5l3-12 3 8 2-4h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19" cy="6" r="2.4" fill="currentColor"/>',
+  peak: '<path d="M3 19h18" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="4" y="12" width="2.6" height="6" rx="1"/><rect x="8.2" y="9" width="2.6" height="9" rx="1"/><rect x="12.4" y="4" width="2.6" height="14" rx="1"/><rect x="16.6" y="10" width="2.6" height="8" rx="1"/>',
   lab: '<path d="M9 3h6v2h-1v4.5l5.2 8.6A2 2 0 0 1 17.5 21h-11a2 2 0 0 1-1.7-2.9L10 9.5V5H9z"/>',
   board: '<path d="M7 4h10v3a5 5 0 0 1-10 0z"/><path d="M5 5H3v1.5A3.5 3.5 0 0 0 6.5 10M19 5h2v1.5A3.5 3.5 0 0 1 17.5 10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 12h3v4h-3zM8 17h8v3H8z"/>',
 };
 
 export const BOTS = [
   { id: 'manual', name: 'Manual', color: '#8FD3FF', page: 'chart', bar: 'hl', desc: 'You choose the direction: Buy Up or Sell Down. Until TP / SL keeps the trade open until your take profit or stop loss; Fixed time ends it after 1 tick to 5 minutes. Auto pick chooses by market strength instead.' },
+  { id: 'engine', name: 'Edge Engine', color: '#5EEAD4', page: 'chart', bar: 'bot', generic: true, desc: 'Runs every edge we found in one place. It checks which ones your account offers, prices each one before every trade, and trades only the one with a positive edge right now: Jump tie (proven on demo) or Tick Peak (an unproven lead, demo test mode only). With no edge it trades nothing and says why. Fixed stake, never martingale.' },
   { id: 'auto', name: 'Auto Trade', color: '#B48CFF', page: 'chart', bar: 'bot', generic: true, desc: 'Before every trade it checks every Volatility market for about 10 seconds and buys the cheapest accumulator it finds, closing it after a set number of ticks. It’s the bot where Deriv keeps the least, but it still loses a little on average.' },
   { id: 'speed', name: 'Speedbot', color: '#FF7AA8', page: 'digits', bar: 'bot', generic: true, desc: 'Buys digit contracts, one or several on the same tick. In Auto it picks the market and contract where Deriv keeps the least.' },
   { id: 'jump', name: 'Jump Edge', color: '#4FD1C5', page: 'chart', bar: 'bot', generic: true, desc: 'Jump 100 only. Buys “Rise or equal” for 1 tick. While Jump 100’s price is low, over half its ticks don’t move, and a tick that doesn’t move counts as a win, so it wins more often than Deriv’s payout assumes. It checks the price and payout before every trade and stops when the edge is gone.' },
   { id: 'jump2', name: 'Jump Edge 2.0', color: '#38B2AC', page: 'chart', bar: 'bot', generic: true, desc: 'The same trade as Jump Edge, with extras. Two watchdogs (a tie meter on the last 600 ticks and a drift alarm on its own results) stop it sooner when the edge fades. Options: your own take profit for the run, and skipping trades after the price moved against the trade 2 or 3 ticks in a row. None of these make the edge bigger; tests on real ticks found they leave it the same.' },
+  { id: 'peak', name: 'Tick Peak (test)', color: '#F6AD55', page: 'chart', bar: 'bot', generic: true, desc: 'A lead, not a proven edge. Volatility 100 only. Each round buys “tick N is the highest of 5” and “tick N is the lowest of 5” for all five ticks. Deriv pays a fixed table and pays every tied tick, so while Volatility 100 moves only a few price steps a tick, ties give back a little more than Deriv’s price expects, the same idea as Jump Edge. It checks the price and payouts before every round and stops when the model’s edge is gone. History says about +0.65 per $100 (±0.46), still unconfirmed on fresh data.' },
   { id: 'lab', name: 'Digit Lab', color: '#E8ECF1', page: 'digits', bar: 'lab', desc: 'The last-digit meter, one-tap presets and the setup finder, which prices every digit setup on this market.' },
   { id: 'board', name: 'Leaderboard', color: '#F5D76E', page: 'board', bar: null, desc: 'Every bot’s results side by side.' },
 ];
@@ -96,13 +101,26 @@ const SCHEMA = {
   ],
   jump: [
     { id: 'contract', label: 'Trade', type: 'select', value: 'CALLE', options: [['CALLE', 'Rise or equal (stronger)'], ['PUTE', 'Fall or equal']] },
-    { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
+    { id: 'ticks', label: 'Trade length', type: 'select', value: '1', options: Array.from({ length: 10 }, (_, i) => [String(i + 1), i ? `${i + 1} ticks (no edge, test only)` : '1 tick (the edge)']) },
+    { id: 'stake', label: 'Stake', type: 'number', value: 2, min: 0.35, step: 0.5 },
   ],
   jump2: [
     { id: 'contract', label: 'Trade', type: 'select', value: 'CALLE', options: [['CALLE', 'Rise or equal (stronger)'], ['PUTE', 'Fall or equal']] },
-    { id: 'stake', label: 'Stake', type: 'number', value: 1, min: 0.35, step: 0.5 },
+    { id: 'ticks', label: 'Trade length', type: 'select', value: '1', options: Array.from({ length: 10 }, (_, i) => [String(i + 1), i ? `${i + 1} ticks (no edge, test only)` : '1 tick (the edge)']) },
+    { id: 'stake', label: 'Stake', type: 'number', value: 2, min: 0.35, step: 0.5 },
     { id: 'tp', label: 'Take profit for this run', type: 'number', value: '', min: 0, step: 1, placeholder: 'Off' },
     { id: 'skipDrops', label: 'Skip a trade when the price just moved against it', type: 'select', value: '0', options: [['0', 'Off (tests found no gain)'], ['2', '2 ticks in a row'], ['3', '3 ticks in a row']] },
+  ],
+  peak: [
+    { id: 'side', label: 'Trade', type: 'select', value: 'both', options: [['both', 'Highest and lowest (the lead)'], ['TICKHIGH', 'Highest only'], ['TICKLOW', 'Lowest only']] },
+    { id: 'pick', label: 'Which tick', type: 'select', value: 'all', options: [['all', 'All 5 ticks (the lead)'], ['1', 'Tick 1'], ['2', 'Tick 2'], ['3', 'Tick 3'], ['4', 'Tick 4'], ['5', 'Tick 5']] },
+    { id: 'stake', label: 'Stake per contract', type: 'number', value: 1, min: 0.35, step: 0.5 },
+  ],
+  engine: [
+    { id: 'stake', label: 'Stake', type: 'number', value: 2, min: 0.35, step: 0.5 },
+    { id: 'tp', label: 'Take profit for this run', type: 'number', value: '', min: 0, step: 1, placeholder: 'Off' },
+    { id: 'maxTrades', label: 'Max trades this run', type: 'number', value: '', min: 1, step: 10, placeholder: 'Off', adv: true },
+    { id: 'testMode', label: 'Test mode: let the unproven Tick Peak trade (demo only)', type: 'switch', value: false, adv: true },
   ],
   touch: [
     { id: 'autoPick', label: 'Auto: pick the best market before every trade', type: 'switch', value: true },
@@ -116,6 +134,7 @@ export function initBots(app) {
   const { market, pricer } = app;
   const MOVED = { auto: { markets: ['best3', 'all'] }, scalp: { run: ['3', '4'], ticks: ['1', '5'] }, bulk: { digit: ['1', '0'] } };
   const st = { page: 'manual', cfg: {}, odds: {}, oddsSeq: 0, fit: {} };
+  let edge = null; // Edge Engine controller (set up once the settings are loaded)
 
   // ---------- config persistence ----------
   for (const id of Object.keys(SCHEMA)) {
@@ -128,9 +147,11 @@ export function initBots(app) {
     }
     if (id === 'auto') saved.ctype = 'smart'; // Smart scan is Auto Trade's only mode now // v3: Smart scan is the new default
     if ((saved._v || 1) < 4 && id === 'touch' && +saved.pause === 1) saved.pause = 8; // v4: Touch Hunter waits 8s between pairs
+    if ((saved._v || 1) < 6 && (id === 'jump' || id === 'jump2') && +saved.stake === 1) saved.stake = 2; // v6: $2 rounds Deriv's payout better than $1
     if (id === 'touch' && !/^\d+$/.test(String(saved.ticks ?? '5'))) saved.ticks = '5'; // a minute length saved while those existed
-    st.cfg[id] = { ...defaults, ...saved, _v: 5 };
+    st.cfg[id] = { ...defaults, ...saved, _v: 6 };
   }
+  edge = initEdge(app, { cfg: () => st.cfg.engine, onChange: () => { if (st.page === 'engine') { renderOdds(); renderBotBar(); } } });
   const saveCfg = (id) => { try { localStorage.setItem(CFG_KEY(id), JSON.stringify(st.cfg[id])); } catch { /* storage off */ } };
 
 
@@ -381,8 +402,28 @@ export function initBots(app) {
       bot.next = autoNext(id, make);
       return bot;
     }
+    if (id === 'engine') return edge.botFor();
+    if (id === 'peak') {
+      return {
+        kind: 'peak', symbol: 'R_100', sides: c.side === 'TICKHIGH' || c.side === 'TICKLOW' ? [c.side] : ['TICKHIGH', 'TICKLOW'],
+        ticks: c.pick === 'all' ? [1, 2, 3, 4, 5] : [Math.min(5, Math.max(1, +c.pick || 3))], stake: +c.stake, minEdge: 0,
+        // before every round: be on Volatility 100, re-check its price and Deriv's payouts; stop once the model's edge is gone
+        next: async function next() {
+          const eng = app.engines.peak;
+          if (market.symbol !== 'R_100') { await app.changeMarket('R_100', { stopBots: false }); await new Promise((r) => setTimeout(r, 1500)); }
+          if (!eng.running) return null;
+          const a = await assess({ bot: this, risk: riskFor('peak'), pricer, market, currency: app.account?.currency || 'USD' });
+          st.odds.peak = a; renderOdds();
+          if (!eng.running) return null;
+          if (!a.ok) { eng.stopReason = a.reason; eng.log(a.reason, 'warn'); eng.stop(a.reason); return null; }
+          return this;
+        },
+      };
+    }
     if (id === 'jump') {
-      const bot = { kind: 'tie', symbol: 'JD100', contract_type: c.contract === 'PUTE' ? 'PUTE' : 'CALLE', stake: +c.stake, minEdge: 0.01 };
+      const ticks = Math.min(10, Math.max(1, Math.round(+c.ticks || 1)));
+      // 1 tick: stop once the edge is gone. Longer (test only): there is no edge to guard, so it trades anyway and shows the cost.
+      const bot = { kind: 'tie', symbol: 'JD100', contract_type: c.contract === 'PUTE' ? 'PUTE' : 'CALLE', stake: +c.stake, ticks, minEdge: ticks === 1 ? 0.01 : -Infinity };
       return {
         ...bot,
         // before every trade: be on Jump 100, then re-check its price and Deriv's payout; stop once the edge is gone
@@ -399,7 +440,9 @@ export function initBots(app) {
       };
     }
     if (id === 'jump2') {
-      const bot = { kind: 'tie', symbol: 'JD100', contract_type: c.contract === 'PUTE' ? 'PUTE' : 'CALLE', stake: +c.stake, minEdge: 0.01 };
+      const ticks = Math.min(10, Math.max(1, Math.round(+c.ticks || 1)));
+      // 1 tick: the edge guard and both watchdogs. Longer (test only): no edge to guard, so it trades anyway and shows the cost.
+      const bot = { kind: 'tie', symbol: 'JD100', contract_type: c.contract === 'PUTE' ? 'PUTE' : 'CALLE', stake: +c.stake, ticks, minEdge: ticks === 1 ? 0.01 : -Infinity };
       const since = Date.now(); // this run's own trades feed the drift alarm
       const skipN = Number(c.skipDrops) || 0, against = bot.contract_type === 'PUTE' ? 1 : -1; // "against" = down for Rise-or-equal
       st.skips = 0;
@@ -422,8 +465,8 @@ export function initBots(app) {
           st.odds.jump2 = a; renderOdds();
           if (!eng.running) return null;
           if (!a.ok) { eng.stopReason = a.reason; eng.log(a.reason, 'warn'); eng.stop(a.reason); return null; }
-          // 2.0 watchdogs: they protect the edge, they don't add any
-          const w = jumpWatch(a, since);
+          // 2.0 watchdogs: they protect the 1-tick edge, they don't add any (longer trades have no edge to protect)
+          const w = ticks === 1 ? jumpWatch(a, since) : { stop: false };
           if (w.stop) { eng.stopReason = w.reason; eng.log(w.reason, 'warn'); eng.stop(w.reason); return null; }
           return bot;
         },
@@ -483,27 +526,36 @@ export function initBots(app) {
   /** What one trade costs: the stake (both legs together for a pair, every contract for Bulk Trader). */
   function costOf(id) {
     const c = st.cfg[id];
-    return S.round2((+c.stake || 0) * (id === 'bulk' || id === 'speed' ? Math.min(20, Math.max(1, Math.round(+c.count || 1))) : 1));
+    if (id === 'engine') return S.round2(+c.stake || 0);
+    return S.round2((+c.stake || 0) * (id === 'bulk' || id === 'speed' ? Math.min(20, Math.max(1, Math.round(+c.count || 1))) : id === 'peak' ? (c.pick === 'all' ? 5 : 1) * (c.side === 'both' || !c.side ? 2 : 1) : 1));
   }
   /** Seconds between trades: Auto's own wait, 8 for Touch Hunter's pairs, else 1. */
   function waitFor(id) {
     const c = st.cfg[id];
-    return c.autoPick && AUTO_WAIT[id] ? AUTO_WAIT[id] : id === 'touch' ? 8 : id === 'jump' || id === 'jump2' ? 2 : 1;
+    return c.autoPick && AUTO_WAIT[id] ? AUTO_WAIT[id] : id === 'touch' ? 8 : id === 'engine' || id === 'jump' || id === 'jump2' || id === 'peak' ? 2 : 1;
   }
   /** Every limit comes from the stake: stop once up or down two trades' worth, fixed stake, no martingale. */
   function riskFor(id) {
+    if (id === 'engine') return edge.risk(); // follows the active module's limits (research/EDGE-ENGINE-SPEC.md §4)
     return {
-      martingale: false, maxSteps: 1, multiplier: 1, extra: 0, maxStake: 0, dailyLoss: 0, grow: false,
-      ...(id === 'jump' ? JUMP_LIMITS(costOf(id)) : id === 'jump2' ? S.jumpLimits(costOf(id), st.cfg.jump2.tp) : S.limitsFor(costOf(id))), pauseMs: waitFor(id) * 1000, stopOnBust: true,
+      martingale: false, maxSteps: 1, multiplier: 1, extra: 0, maxStake: 0, grow: false,
+      ...(id === 'jump' || id === 'peak' ? JUMP_LIMITS(costOf(id)) : id === 'jump2' ? S.jumpLimits(costOf(id), st.cfg.jump2.tp) : S.limitsFor(costOf(id))), pauseMs: waitFor(id) * 1000, stopOnBust: true,
     };
   }
   /** The bot's settings in one plain sentence. */
   function plainHtml(id) {
     const cost = costOf(id);
     if (!(cost > 0)) return 'Enter a stake.';
+    if (id === 'engine') return edge.plainHtml();
     if (id === 'jump') {
       const L = JUMP_LIMITS(cost);
       return `Each trade risks <b>${cost.toFixed(2)}</b> and wins about a third of it. A small edge needs many trades, so this bot only stops by itself when the run is <b>up ${L.takeProfit.toFixed(2)}</b> or <b>down ${L.maxLoss.toFixed(2)}</b>, or the edge is gone. It waits 2 seconds between trades. Press Stop bot any time.`;
+    }
+    if (id === 'peak') {
+      const L = JUMP_LIMITS(cost), c = st.cfg.peak, n = Math.round(cost / (+c.stake || 1));
+      const all = c.pick === 'all', both = c.side === 'both';
+      const what = all ? `${n} contracts: every tick${both ? ' as both highest and lowest' : ''}, so ${both ? 'at least two win' : 'at least one wins'} each round` : `${n} contract${n > 1 ? 's' : ''}`;
+      return `Each round risks <b>${cost.toFixed(2)}</b> (${what}). The edge is tiny even if real (about +0.65 per $100), so expect swings well beyond it. It stops by itself when the run is <b>up ${L.takeProfit.toFixed(2)}</b> or <b>down ${L.maxLoss.toFixed(2)}</b>, or the model’s edge is gone, and waits 2 seconds between rounds. Press Stop bot any time.`;
     }
     if (id === 'jump2') {
       const L = S.jumpLimits(cost, st.cfg.jump2.tp), skipN = Number(st.cfg.jump2.skipDrops) || 0;
@@ -564,6 +616,9 @@ export function initBots(app) {
     $('botHead').hidden = b.id === 'board';
     app.setScan?.(['manual', 'auto', 'trend', 'scalp', 'touch'].includes(b.id)); // scalp: Market fit needs every market's ticks // the strength card lives on these pages
     if (b.id === 'scalp') app.trade?.setInterval(0); // the scalper lives on the 1-tick chart
+    if (b.id === 'peak') { app.trade?.setInterval(0); if (market.symbol !== 'R_100' && !app.runningBot() && app.changeMarket) app.changeMarket('R_100', { stopBots: false }); } // Tick Peak trades Volatility 100
+    edge.setOnPage(b.id === 'engine');
+    if (b.id === 'engine') app.trade?.setInterval(0); // the engine moves the chart to its module's market when it trades
     if (b.id === 'jump' || b.id === 'jump2') { app.trade?.setInterval(0); if (market.symbol !== 'JD100' && !app.runningBot() && app.changeMarket) app.changeMarket('JD100', { stopBots: false }); } // Jump Edge only trades Jump 100
     if (b.page === 'chart') { app.chart?.render(); app.trade?.priceNow(); }
     if (b.id === 'lab') app.onDigitsShown?.();
@@ -630,7 +685,7 @@ export function initBots(app) {
     $(h).addEventListener('click', (e) => {
       if (!e.target.closest('[data-reset-cfg]')) return;
       const id = st.page;
-      st.cfg[id] = { ...Object.fromEntries(SCHEMA[id].map((f) => [f.id, f.value])), _v: 5 };
+      st.cfg[id] = { ...Object.fromEntries(SCHEMA[id].map((f) => [f.id, f.value])), _v: 6 };
       saveCfg(id);
       if (id === 'auto') app.setPickThreshold(st.cfg.auto.level);
       renderCard(); renderStage(); renderBotBar(); priceSoon();
@@ -644,8 +699,17 @@ export function initBots(app) {
   async function priceNow() {
     const id = st.page;
     if (!SCHEMA[id] || market.quotes.length < 20) return;
-    const bot = botFor(id);
     const my = ++st.oddsSeq;
+    if (id === 'engine') {
+      const stake = +st.cfg.engine.stake;
+      if (!(stake >= S.MIN_STAKE)) { st.odds.engine = { ok: false, reason: `Stake must be at least ${S.MIN_STAKE.toFixed(2)}.` }; renderOdds(); renderBotBar(); return; }
+      if (!app.engines.engine.running) await edge.scan().catch(() => null);
+      if (my !== st.oddsSeq) return;
+      st.odds.engine = { ok: true, edge: true }; // it may start with no edge: it then idles and scans
+      renderOdds(); renderBotBar();
+      return;
+    }
+    const bot = botFor(id);
     let a;
     if ((bot.stake !== undefined && !(bot.stake >= S.MIN_STAKE))) a = { ok: false, reason: `Stake must be at least ${S.MIN_STAKE.toFixed(2)}.` };
     else if (bot.kind === 'touch2' && !(bot.offset > 0)) a = { ok: false, reason: 'Waiting for enough ticks to measure the tick spread.' };
@@ -664,12 +728,20 @@ export function initBots(app) {
     box.className = 'odds-line';
     if (!a) { box.textContent = 'Pricing…'; if (worst) worst.innerHTML = ''; return; }
     if (!a.ok) { box.className = 'odds-line refuse'; box.textContent = a.reason; if (worst) worst.innerHTML = ''; return; }
+    if (a.edge) { box.innerHTML = edge.oddsHtml(); if (worst) worst.innerHTML = ''; return; }
+    if (a.peak) {
+      const edge = a.ev * 100, table = a.Rs.map((r, i) => `${i + 1}: <b>${r.toFixed(2)}</b>`).join(' · ');
+      box.innerHTML = `Volatility 100 is at <b>${a.price.toFixed(2)}</b>, so a tick moves about <b>${a.sd.toFixed(1)}</b> price steps and two ticks often tie. Deriv pays a flat table (tick ${table}) and pays every tied tick. By the model this round of <b>${a.batchCost.toFixed(2)}</b> returns <span class="${edge >= 0 ? 'gain' : 'cost'}">${edge >= 0 ? '+' : '−'}${Math.abs(edge).toFixed(2)} per $100</span> on average${a.maxPrice ? `; the edge is gone above about ${a.maxPrice.toFixed(0)}` : ''}. <span class="cost">Not proven yet: past prices gave +0.65 per $100 (±0.46), but that wasn’t a clean test, and a fresh check needs about 2 more days of prices.</span>`;
+      if (worst) worst.innerHTML = '';
+      return;
+    }
     if (a.tie) {
       const edge = a.ev * 100;
-      box.innerHTML = `Jump 100 is at <b>${a.price.toFixed(2)}</b>; <b>${pct(a.tieP, 0)}</b> of its ticks don’t move right now. “${st.cfg[id].contract === 'PUTE' ? 'Fall' : 'Rise'} or equal” wins about <b>${pct(a.winP, 1)}</b> of the time; Deriv pays ${a.R.toFixed(3)}, which needs ${pct(1 / a.R, 1)}. A win pays <b>+${a.netWin.toFixed(2)}</b>, a loss costs <b>−${a.batchCost.toFixed(2)}</b>. Expected: <span class="${edge >= 0 ? 'gain' : 'cost'}">${edge >= 0 ? '+' : '−'}${Math.abs(edge).toFixed(2)} per $100</span> on average, from a backtest, not a promise. The edge is gone above about ${a.maxPrice.toFixed(1)}.`;
+      const n = a.ticks || 1, len = n === 1 ? '' : ` over ${n} ticks`;
+      box.innerHTML = `${n > 1 ? `<span class="cost">Test setting: Jump Edge’s edge only exists at 1 tick. At ${n} ticks the price ends where it started far less often, but Deriv still pays the same.</span> ` : ''}Jump 100 is at <b>${a.price.toFixed(2)}</b>; <b>${pct(a.tieP, 0)}</b> of the time it ends where it started${len} right now. “${st.cfg[id].contract === 'PUTE' ? 'Fall' : 'Rise'} or equal” wins about <b>${pct(a.winP, 1)}</b> of the time; Deriv pays ${a.R.toFixed(3)}, which needs ${pct(1 / a.R, 1)}. A win pays <b>+${a.netWin.toFixed(2)}</b>, a loss costs <b>−${a.batchCost.toFixed(2)}</b>. Expected: <span class="${edge >= 0 ? 'gain' : 'cost'}">${edge >= 0 ? '+' : '−'}${Math.abs(edge).toFixed(2)} per $100</span> on average, from a backtest, not a promise. The edge is gone above about ${a.maxPrice.toFixed(1)}.`;
       const bal = Number(app.balance), k = S.kellyStake({ p: a.winP, R: a.R, balance: bal });
       if (worst) worst.innerHTML = '';
-      if (id === 'jump2' && bal > 0 && a.batchCost > k.stake) box.innerHTML += ` <span class="cost" id="jumpKelly">This stake is more than a quarter of the Kelly size for this edge on your balance (about <b>${k.stake.toFixed(2)}</b>). A bigger stake doesn’t raise the average per $1; it only makes the swings bigger, and the edge itself is only an estimate.</span>`;
+      if (id === 'jump2' && (a.ticks || 1) === 1 && bal > 0 && a.batchCost > k.stake) box.innerHTML += ` <span class="cost" id="jumpKelly">This stake is more than a quarter of the Kelly size for this edge on your balance (about <b>${k.stake.toFixed(2)}</b>). A bigger stake doesn’t raise the average per $1; it only makes the swings bigger, and the edge itself is only an estimate.</span>`;
       return;
     }
     if (a.accu) {
@@ -701,6 +773,7 @@ export function initBots(app) {
   function renderLive() {
     const id = st.page, box = $('botLive');
     if (!box || !market.quotes.length) return;
+    if (id === 'engine') { box.innerHTML = ''; return; } // the Edge Radar shows the engine's live view
     if (id === 'auto' && st.cfg.auto.ctype === 'smart') {
       const c = st.cfg.auto, w = app.engines.auto.running ? st.autoWait : null;
       const rows = w?.rows || (bandCount() ? smartRank(+c.aticks || 1) : (loadBands(), []));

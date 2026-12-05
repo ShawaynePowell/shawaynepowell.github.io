@@ -1,7 +1,9 @@
 // Batch runner, martingale state, risk checks, auto loop and the Speedbot trigger.
-import * as S from './strategies.js?v=fdf079841c';
-import { takeProfitFor } from './accu.js?v=fdf079841c';
-import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=fdf079841c';
+import * as S from './strategies.js?v=4c9f8961d2';
+import { tickSdPips, tickPeakEdge } from './tickpeak.js?v=4c9f8961d2';
+import { marketName as marketLabel } from './market.js?v=4c9f8961d2';
+import { takeProfitFor } from './accu.js?v=4c9f8961d2';
+import { buildCandles, tickCandles, autoLines, detectBreak } from './trend.js?v=4c9f8961d2';
 
 const REF_STAKE = 10;
 const DAY_KEY = 'ticklab.day.v1';
@@ -21,7 +23,7 @@ function writeDay(v) { try { localStorage.setItem(DAY_KEY, JSON.stringify(v)); }
 
 export const DEFAULT_RISK = {
   martingale: false, maxSteps: 3, multiplier: 2, extra: 1,
-  maxStake: 50, dailyLoss: 20, takeProfit: 10, pauseMs: 1000, stopOnBust: true,
+  maxStake: 50, takeProfit: 10, pauseMs: 1000, stopOnBust: true,
 };
 
 /**
@@ -64,19 +66,52 @@ export async function assess({ bot, risk, pricer, market, currency }) {
     const m = S.multOdds({ stake: bot.stake, multiplier: bot.multiplier, tp: bot.tp, sl: bot.sl, commission: q.commission, sigma: market.sigma?.(100) || 0, price: market.quotes?.at(-1) || 0 });
     return { ok: true, exact: false, mult: true, multiplier: bot.multiplier, ...m, batchCost: S.round2(bot.stake), commission: q.commission };
   }
+  if (bot.kind === 'peak') {
+    // High/Low Ticks ("tick k is the highest/lowest of 5"). Deriv pays a flat table and pays every tied tick, so while
+    // the index moves only a few pips a tick, ties lift the real chances above what the table assumes (run 9 lead).
+    const sym = bot.symbol || symbol;
+    const sides = bot.sides || ['TICKHIGH'], ticks = bot.ticks;
+    const quotes = await Promise.all(sides.map((ct) => Promise.all([1, 2, 3, 4, 5].map((k) => pricer.price({ symbol: sym, contract_type: ct, duration: 5, unit: 't', stake: bot.stake, currency, selectedTick: k, ttl: bot.ttl || 60_000 })))));
+    const bad = quotes.flat().find((q) => q.error);
+    if (bad) return { ok: false, reason: bad.error };
+    const price = market.symbol === sym ? Number(market.quotes.at(-1)) : 0;
+    if (!(price > 0)) return { ok: false, reason: `Waiting for ${marketLabel(sym)} prices…` };
+    const pip = market.pip ? 10 ** -market.pip : 0.01, vol = bot.vol || 1, secs = bot.secs || 2;
+    const k = ticks.length === 5 ? 'all' : ticks[0];
+    const payoutsOf = (qs) => Object.fromEntries(qs.map((q, i) => [i + 1, q.R]));
+    const evAt = (x) => {
+      const sd = tickSdPips({ price: x, vol, secs, pip });
+      const r = quotes.map((qs) => tickPeakEdge({ sd, k, payouts: payoutsOf(qs) }));
+      return r.some((e) => !e) ? null : { ev: r.reduce((s, e) => s + e.ev, 0) / r.length, p: r.reduce((s, e) => s + e.p, 0) / r.length, sd };
+    };
+    const now = evAt(price);
+    if (!now) return { ok: false, reason: `${marketLabel(sym)} moves too little per tick for this model right now.` };
+    let lo = price / 50, hi = price * 50; // where the edge reaches zero (it shrinks as the price rises)
+    for (let i = 0; i < 60; i++) { const mid = Math.sqrt(lo * hi), e = evAt(mid); if (e && e.ev > 0) lo = mid; else hi = mid; }
+    const maxPrice = evAt(lo)?.ev > 0 ? lo : 0;
+    const n = ticks.length * sides.length, batchCost = S.round2(bot.stake * n);
+    const winP = now.p / ticks.length; // average chance per contract
+    const ok = now.ev > (bot.minEdge ?? 0);
+    return {
+      ok, peak: true, exact: false, price, sd: now.sd, ev: now.ev, maxPrice, ticks, sides,
+      Rs: quotes[0].map((q) => q.R), batchCost, winP, R: (1 + now.ev) / winP, pLose: 1 - winP, cost100: -now.ev * 100, netWin: 0, worst: null,
+      reason: ok ? '' : `No edge right now: ${marketLabel(sym)} is at ${price.toFixed(2)}, so a tick moves about ${now.sd.toFixed(1)} price steps and ties are too rare. By the model this would ${now.ev < 0 ? 'lose' : 'make'} about ${Math.abs(now.ev * 100).toFixed(2)} per $100. ${maxPrice ? `It only trades below about ${maxPrice.toFixed(0)}.` : ''}`,
+    };
+  }
   if (bot.kind === 'tie') {
     // Jump 100 tie edge: 1-tick Rise-or-equal / Fall-or-equal, won on a tick that doesn't move
     const sym = bot.symbol || symbol;
-    const q = await pricer.price({ symbol: sym, contract_type: bot.contract_type, duration: 1, unit: 't', stake: bot.stake, currency, ttl: 20_000 });
+    const n = bot.ticks || 1;
+    const q = await pricer.price({ symbol: sym, contract_type: bot.contract_type, duration: n, unit: 't', stake: bot.stake, currency, ttl: bot.ttl || 20_000 });
     if (q.error) return { ok: false, reason: q.error };
     const price = market.symbol === sym ? Number(market.quotes.at(-1)) : 0;
     if (!(price > 0)) return { ok: false, reason: `Waiting for ${sym} prices…` };
-    const e = S.tieEdge({ price, R: q.R, pip: market.pip ? 10 ** -market.pip : 0.01 });
+    const e = S.tieEdge({ price, R: q.R, secs: n, pip: market.pip ? 10 ** -market.pip : 0.01 }); // JD100 ticks every second
     const worst = S.worstCaseSingle({ base: bot.stake, multiplier: 1, maxSteps: 0, martingale: false, count: 1, p: e.p, R: q.R });
     const ok = e.ev >= (bot.minEdge ?? 0.01);
     return {
       ok, tie: true, exact: false, winP: e.p, R: q.R, cost100: S.costPer100(e.p, q.R), batchCost: S.round2(bot.stake), worst,
-      pLose: 1 - e.p, netWin: S.round2(bot.stake * (q.R - 1)), price, tieP: e.tie, maxPrice: e.maxPrice, ev: e.ev,
+      pLose: 1 - e.p, netWin: S.round2(bot.stake * (q.R - 1)), price, tieP: e.tie, maxPrice: e.maxPrice, ev: e.ev, ticks: n,
       reason: ok ? '' : `No edge right now: ${sym} is at ${price.toFixed(2)} and Deriv pays ${q.R.toFixed(3)}, so it would win about ${(e.p * 100).toFixed(1)}% against ${(e.needs * 100).toFixed(1)}% needed. It only trades below about ${(e.maxPrice - 1).toFixed(1)}.`,
     };
   }
@@ -284,8 +319,15 @@ export class Engine {
     if (bot.kind === 'tie') {
       const m = this.marketFor(bot.symbol || symbol);
       const stake = Math.max(this.baseStake(bot.stake, risk), S.MIN_STAKE);
-      const leg = { contract_type: bot.contract_type, duration: 1, unit: 't', stake, symbol: m.symbol, currency, label: bot.contract_type === 'PUTE' ? 'Fall or equal 1t' : 'Rise or equal 1t' };
+      const n = bot.ticks || 1;
+      const leg = { contract_type: bot.contract_type, duration: n, unit: 't', stake, symbol: m.symbol, currency, label: `${bot.contract_type === 'PUTE' ? 'Fall' : 'Rise'} or equal ${n}t` };
       return { ok: true, legs: [leg], cost: S.round2(stake) };
+    }
+    if (bot.kind === 'peak') {
+      const m = this.marketFor(bot.symbol || symbol);
+      const stake = Math.max(bot.stake, S.MIN_STAKE);
+      const legs = (bot.sides || ['TICKHIGH']).flatMap((ct) => bot.ticks.map((k) => ({ contract_type: ct, duration: 5, unit: 't', selectedTick: k, stake, symbol: m.symbol, currency, label: `Tick ${k} ${ct === 'TICKLOW' ? 'lowest' : 'highest'}` })));
+      return { ok: true, legs, cost: S.round2(stake * legs.length) };
     }
     if (bot.kind === 'digit' || bot.kind === 'speed') {
       const stake = risk.martingale ? S.martingaleStake(this.baseStake(bot.stake, risk), risk.multiplier, this.m.step) : Math.max(this.baseStake(bot.stake, risk), S.MIN_STAKE);
@@ -365,6 +407,32 @@ export class Engine {
     };
   }
 
+  /**
+   * Deriv's "not offered" refusals come from the account's own rules (prices come from the public
+   * feed, which uses the standard rules). Ask the account which lengths it allows and say it plainly.
+   */
+  async explainRefusal(sock, leg, msg) {
+    if (!leg || !/not offered/i.test(msg)) return msg;
+    const kind = this.getAccount()?.account_type === 'real' ? 'real' : 'demo';
+    const what = leg.label || leg.contract_type;
+    const asked = `${leg.duration} ${leg.unit === 's' ? 'second' : leg.unit === 'm' ? 'minute' : 'tick'}${leg.duration === 1 ? '' : 's'}`;
+    let detail = '';
+    try {
+      const r = await sock.send({ contracts_for: leg.symbol });
+      const rows = (r.contracts_for?.available || []).filter((a) => a.contract_type === leg.contract_type);
+      if (!rows.length) detail = ` Your ${kind} account isn’t offered this contract on this market at all.`;
+      else {
+        const mins = [...new Set(rows.map((a) => a.min_contract_duration).filter(Boolean))];
+        const words = { t: 'tick', s: 'second', m: 'minute', h: 'hour', d: 'day' };
+        const say = (v) => String(v).replace(/^(\d+)([tsmhd])$/, (_, n, u) => `${n} ${words[u]}${n === '1' ? '' : 's'}`);
+        if (mins.length) detail = ` On your ${kind} account the shortest length Deriv allows is ${mins.map(say).join(' or ')}.`;
+      }
+    } catch { /* the list isn't available: keep the plain message */ }
+    const tie = leg.contract_type === 'CALLE' || leg.contract_type === 'PUTE';
+    return `Deriv refused “${what}” (${asked}) for your ${kind} account: ${msg.replace(/\.$/, '')}.${detail}`
+      + (tie ? ' Jump Edge only works with 1-tick trades, so it can’t run on this account. The rules depend on which Deriv company holds the account; Deriv support can say if another real account type allows it.' : '');
+  }
+
   async buyLeg(sock, leg) {
     if (leg.growth) {
       // Accumulator: grows each tick price stays in the band; the take profit closes it after N ticks.
@@ -387,6 +455,7 @@ export class Engine {
       duration: leg.duration, duration_unit: leg.unit || 't', underlying_symbol: leg.symbol,
     };
     if (leg.barrier !== null && leg.barrier !== undefined && leg.barrier !== '') parameters.barrier = String(leg.barrier);
+    if (leg.selectedTick) parameters.selected_tick = leg.selectedTick;
     // buy with parameters: one round trip, so both legs of a pair go out on the same tick.
     const r = await sock.send({ buy: 1, price: leg.stake, parameters });
     return r.buy;
@@ -479,7 +548,10 @@ export class Engine {
       }
     });
     this.onChange?.();
-    if (!bought.length) throw new Error(buys.find((b) => b.status === 'rejected')?.reason.message || 'No contracts were bought.');
+    if (!bought.length) {
+      const msg = buys.find((b) => b.status === 'rejected')?.reason.message || 'No contracts were bought.';
+      throw new Error(await this.explainRefusal(sock, plan.legs[0], msg));
+    }
 
     // Pair close: once the legs together are up by the target (finished legs at their result, open legs at what
     // Deriv would pay back now), sell every leg still open. Without it, a touched pair shows the target plus the

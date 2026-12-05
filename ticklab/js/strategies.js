@@ -424,12 +424,6 @@ export function riskCheck({ batchCost, risk, sessionPL, todayPL, balance, isReal
   if (risk.maxStake > 0 && batchCost > risk.maxStake + 1e-9) {
     return `This batch costs ${batchCost.toFixed(2)}, above this bot’s max stake of ${risk.maxStake.toFixed(2)}. Lower the stake, or raise “Max stake per trade” under the bot’s limits.`;
   }
-  if (risk.dailyLoss > 0 && todayPL <= -risk.dailyLoss + 1e-9) {
-    return `Stopped: you are down ${Math.abs(todayPL).toFixed(2)} today, at your daily loss limit.`;
-  }
-  if (risk.dailyLoss > 0 && todayPL - batchCost < -risk.dailyLoss - 1e-9) {
-    return `Stopped: losing this batch (${batchCost.toFixed(2)}) would take you past your daily loss limit.`;
-  }
   if (risk.takeProfit > 0 && sessionPL >= risk.takeProfit - 1e-9) {
     return `Profit target reached: up ${sessionPL.toFixed(2)} this run.`;
   }

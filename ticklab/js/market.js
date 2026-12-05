@@ -1,5 +1,5 @@
 // Live ticks, last-digit statistics, volatility estimate and quote helpers (public socket, no auth).
-import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=fdf079841c';
+import { lastDigit, digitCounts, perTickSigma, payoutRatio } from './strategies.js?v=4c9f8961d2';
 
 export const MARKETS = [
   { symbol: 'R_10', name: 'Volatility 10' },
@@ -141,12 +141,13 @@ export class Pricer {
       }
     }
   }
-  async price({ symbol, contract_type, barrier, duration, unit = 't', stake, currency, ttl }) {
+  async price({ symbol, contract_type, barrier, duration, unit = 't', stake, currency, ttl, selectedTick }) {
     const params = {
       proposal: 1, amount: Number(stake), basis: 'stake', contract_type, currency: currency || 'USD',
       duration, duration_unit: unit, underlying_symbol: symbol,
     };
     if (barrier !== null && barrier !== undefined && barrier !== '') params.barrier = String(barrier);
+    if (selectedTick) params.selected_tick = Number(selectedTick); // High/Low Ticks: which of the 5 ticks
     const k = this.key(params);
     const isTouch = !contract_type.startsWith('DIGIT'); // path and price-level contracts move with spot
     const hit = this.cache.get(k);

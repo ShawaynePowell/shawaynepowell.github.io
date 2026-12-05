@@ -1,11 +1,11 @@
 // Boot: sockets, market, engine, UI, and the account/connection flow.
-import { DerivSocket, PatAuth, PUBLIC_WS_URL, listAccounts, getOtpUrl } from './api.js?v=fdf079841c';
-import { Market, Pricer, MarketHub, MARKETS } from './market.js?v=fdf079841c';
-import { rankStrength } from './strength.js?v=fdf079841c';
-import { Engine } from './engine.js?v=fdf079841c';
-import { initUI } from './ui.js?v=fdf079841c';
-import { initTrade } from './trade.js?v=fdf079841c';
-import { initBots } from './bots.js?v=fdf079841c';
+import { DerivSocket, PatAuth, PUBLIC_WS_URL, listAccounts, getOtpUrl } from './api.js?v=4c9f8961d2';
+import { Market, Pricer, MarketHub, MARKETS } from './market.js?v=4c9f8961d2';
+import { rankStrength } from './strength.js?v=4c9f8961d2';
+import { Engine } from './engine.js?v=4c9f8961d2';
+import { initUI } from './ui.js?v=4c9f8961d2';
+import { initTrade } from './trade.js?v=4c9f8961d2';
+import { initBots } from './bots.js?v=4c9f8961d2';
 
 const AUTH_KEY = 'ticklab.auth'; // sessionStorage only: gone when the tab closes
 const MARKET_KEY = 'ticklab.market';
@@ -36,7 +36,7 @@ app.market = new Market(publicSocket);
 app.pricer = new Pricer(publicSocket);
 app.hub = new MarketHub(publicSocket);
 // One engine per bot, all sharing one trade history (each trade is tagged with its bot).
-export const BOT_IDS = ['manual', 'auto', 'trend', 'scalp', 'speed', 'bulk', 'hybrid', 'touch', 'jump', 'jump2', 'lab'];
+export const BOT_IDS = ['manual', 'engine', 'auto', 'trend', 'scalp', 'speed', 'bulk', 'hybrid', 'touch', 'jump', 'jump2', 'peak', 'lab'];
 const TX_KEY = 'ticklab.txs.v1';
 const sharedTxs = [];
 try {

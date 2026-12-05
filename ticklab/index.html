@@ -18,8 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=fdf079841c">
-<script type="module" src="js/app.js?v=fdf079841c"></script>
+<link rel="stylesheet" href="styles.css?v=4c9f8961d2">
+<script type="module" src="js/app.js?v=4c9f8961d2"></script>
 </head>
 <body data-tab="chart" data-page="manual">
 <a class="skip" href="#main">Skip to trading</a>
@@ -58,7 +58,20 @@
   <section class="card bothead" id="botHead" aria-live="polite"></section>
 
   <div class="view" id="view-chart">
-    <section class="card chart-card" aria-labelledby="h-chart" data-pages="manual auto trend scalp jump jump2">
+    <section class="card edge-hero" id="edgeEngine" aria-labelledby="h-edge" data-pages="engine">
+      <div class="card-head"><h2 id="h-edge">Edge Radar</h2><span class="edge-legend"><i class="lg-tie"></i>didn’t move <i class="lg-up"></i>up <i class="lg-down"></i>down</span></div>
+      <div class="radar-wrap"><canvas id="edgeRadar" role="img" aria-label="Edge Radar"></canvas></div>
+      <p class="edge-status" id="edgeStatus" role="status"></p>
+      <div class="edge-meter" id="edgeMeter" hidden>
+        <div class="ex-head"><span data-v="head"></span><b data-v="now"></b></div>
+        <div class="ex-bar" aria-hidden="true"><span class="ex-range"></span><i class="ex-zero"></i><i class="ex-now"></i></div>
+        <div class="ex-ends"><span class="neg" data-v="low"></span><span class="pos" data-v="high"></span></div>
+        <div class="ex-ends ex-lim"><span data-v="lim"></span></div>
+      </div>
+      <div class="edge-mods" id="edgeMods"></div>
+      <p class="fine">Each orbit is one module. Its arc grows the further the price sits below the module’s break-even, and glows brighter the bigger the edge. Gold sparks are ticks that didn’t move: those are the ties both edges live on. Edges are model estimates from backtests and demo trades, never a promise of profit.</p>
+    </section>
+    <section class="card chart-card" aria-labelledby="h-chart" data-pages="manual engine auto trend scalp jump jump2 peak">
       <div class="chart-head">
         <div class="quote">
           <h2 id="h-chart" class="sr-only">Live chart</h2>
@@ -170,7 +183,7 @@
       <p class="fine">Line breaks don’t predict the next move: in testing on real Deriv history they won about 50% of the time, like a coin flip, against the 51.2% needed to break even. Use demo first.</p>
     </section>
 
-    <section class="card botcard" id="botCardChart" data-pages="scalp auto jump jump2" aria-label="Bot settings"></section>
+    <section class="card botcard" id="botCardChart" data-pages="engine scalp auto jump jump2 peak" aria-label="Bot settings"></section>
     <section class="card fit-card" id="fitCard" data-pages="scalp auto" aria-labelledby="h-fit" aria-live="polite"></section>
   </div>
 
@@ -205,10 +218,6 @@
         <div class="field">
           <label for="sStake" id="sStakeLabel">Stake</label>
           <input id="sStake" type="number" inputmode="decimal" min="0.35" step="0.01" value="1">
-        </div>
-        <div class="field">
-          <label for="sDown">Stop if down today by</label>
-          <input id="sDown" type="number" inputmode="decimal" min="0" step="1" value="10">
         </div>
         <div class="field">
           <label for="sUp">Stop when up by</label>
@@ -344,7 +353,6 @@
           <div class="field" id="rMultField"><label for="rMult">Multiplier</label><input id="rMult" type="number" inputmode="decimal" min="1" max="20" step="0.1" value="2"></div>
           <div class="field" id="rExtraField" hidden><label for="rExtra">Recovery extra</label><input id="rExtra" type="number" inputmode="decimal" min="0" step="0.5" value="1"></div>
           <div class="field"><label for="rMax">Max stake per batch</label><input id="rMax" type="number" inputmode="decimal" min="0" step="1" value="50"></div>
-          <div class="field"><label for="rDay">Daily loss limit</label><input id="rDay" type="number" inputmode="decimal" min="0" step="1" value="20"></div>
           <div class="field"><label for="rTp">Take profit</label><input id="rTp" type="number" inputmode="decimal" min="0" step="1" value="10"></div>
           <div class="field"><label for="rPause">Pause between batches, s</label><input id="rPause" type="number" inputmode="decimal" min="0" step="0.5" value="1"></div>
           <label class="switch field-switch"><input type="checkbox" id="rBust" checked><span>Stop when every step loses</span></label>
@@ -368,7 +376,7 @@
     </section>
   </div>
 
-    <section class="card positions" aria-labelledby="h-open" data-pages="manual auto trend scalp speed bulk hybrid touch jump jump2 lab">
+    <section class="card positions" aria-labelledby="h-open" data-pages="manual engine auto trend scalp speed bulk hybrid touch jump jump2 peak lab">
       <div class="card-head">
         <h2 id="h-open">Trades</h2>
         <div class="head-btns">

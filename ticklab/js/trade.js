@@ -1,10 +1,10 @@
 // Chart tab: live chart, Higher/Lower trades, auto trend-line trading, open trades, drawings.
-import * as S from './strategies.js?v=fdf079841c';
-import { MARKETS, marketName } from './market.js?v=fdf079841c';
-import { Chart } from './chart.js?v=fdf079841c';
-import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=fdf079841c';
-import { assess } from './engine.js?v=fdf079841c';
-import { pickBest } from './strength.js?v=fdf079841c';
+import * as S from './strategies.js?v=4c9f8961d2';
+import { MARKETS, marketName } from './market.js?v=4c9f8961d2';
+import { Chart } from './chart.js?v=4c9f8961d2';
+import { buildCandles, tickCandles, autoLines, trendStatus } from './trend.js?v=4c9f8961d2';
+import { assess } from './engine.js?v=4c9f8961d2';
+import { pickBest } from './strength.js?v=4c9f8961d2';
 
 const $ = (id) => document.getElementById(id);
 const num = (id, fb = 0) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : fb; };
@@ -180,7 +180,7 @@ export function initTrade(app) {
   const TREND_WAIT = 5; // seconds between Trend Breaker trades
   /** Trend Breaker's limits all come from the stake: stop once up or down two trades' worth. */
   function autoRisk() {
-    return { martingale: false, maxSteps: 1, multiplier: 1, extra: 0, maxStake: 0, dailyLoss: 0, ...S.limitsFor(tradeCost()), pauseMs: TREND_WAIT * 1000, stopOnBust: true };
+    return { martingale: false, maxSteps: 1, multiplier: 1, extra: 0, maxStake: 0, ...S.limitsFor(tradeCost()), pauseMs: TREND_WAIT * 1000, stopOnBust: true };
   }
   // A tap is a trade you chose yourself, so it has no stop limits. Deriv's balance check still applies.
   const manualRisk = () => ({ ...autoRisk(), takeProfit: 0, maxLoss: 0 });
@@ -550,7 +550,7 @@ export function initTrade(app) {
     }));
   }
   const NAMES = { HIGHER: 'Higher', LOWER: 'Lower', CALL: 'Higher', PUT: 'Lower', ONETOUCH: 'Touch', MULTUP: 'Up', MULTDOWN: 'Down', ACCU: 'Accumulator' }; // match the buttons
-  const BOT_NAMES = { manual: 'Manual', auto: 'Auto Trade', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', lab: 'Digit Lab' };
+  const BOT_NAMES = { manual: 'Manual', engine: 'Edge Engine', auto: 'Auto Trade', trend: 'Trend Breaker', scalp: 'Tick Scalper', speed: 'Speedbot', bulk: 'Bulk Trader', hybrid: 'Digit Hybrid', touch: 'Touch Hunter', lab: 'Digit Lab' };
   function renderTrades() {
     const now = Date.now() / 1000;
     const page = document.body.dataset.page;
